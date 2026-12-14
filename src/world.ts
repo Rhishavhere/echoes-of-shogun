@@ -1,0 +1,496 @@
+import * as T from "three";
+import { inlay } from "./stone";
+export function world(scene: T.Scene) {
+  let seed = 72;
+  const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  scene.background = new T.Color(0x86bed2);
+  scene.fog = new T.FogExp2(0x4885a2, 0.047);
+  scene.add(new T.HemisphereLight(0xbfeaff, 0x66506b, 1.65));
+  const sun = new T.DirectionalLight(0xffedc1, 2.65);
+  sun.position.set(4, 7, -6);
+  scene.add(sun);
+  const fill = new T.DirectionalLight(0xffc09a, 1.04);
+  fill.position.set(-5, 4, 3);
+  scene.add(fill);
+  const box = new T.BoxGeometry(),
+    rock = new T.DodecahedronGeometry(1),
+    leaf = new T.OctahedronGeometry(),
+    pole = new T.CylinderGeometry(0.46, 0.52, 1, 12);
+  const batches = new Map<
+    T.BufferGeometry,
+    { matrix: T.Matrix4; color: T.Color }[]
+  >();
+  const dummy = new T.Object3D();
+  function put(
+    g: T.BufferGeometry,
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    rz = 0,
+    ry = 0,
+    rx = 0,
+  ) {
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(rx, ry, rz);
+    dummy.scale.set(w, h, d);
+    dummy.updateMatrix();
+    if (!batches.has(g)) batches.set(g, []);
+    batches
+      .get(g)!
+      .push({ matrix: dummy.matrix.clone(), color: new T.Color(c) });
+  }
+  function beam(c: string, a: T.Vector3, b: T.Vector3, width: number) {
+    const v = b.clone().sub(a),
+      p = a.clone().lerp(b, 0.5);
+    const e = new T.Euler().setFromQuaternion(
+      new T.Quaternion().setFromUnitVectors(
+        new T.Vector3(0, 1, 0),
+        v.clone().normalize(),
+      ),
+    );
+    put(
+      pole,
+      c,
+      p.x,
+      p.y,
+      p.z,
+      width,
+      v.length() + width * 0.32,
+      width,
+      e.z,
+      e.y,
+      e.x,
+    );
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d")!,
+    grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for (const [p, a] of [
+    [0, 1],
+    [0.1, 0.66],
+    [0.3, 0.23],
+    [1, 0],
+  ])
+    grad.addColorStop(p, "rgba(255,255,255," + a + ")");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const map = new T.CanvasTexture(canvas);
+  function glow(
+    x: number,
+    y: number,
+    z: number,
+    size: number,
+    color: string,
+    opacity: number,
+  ) {
+    const s = new T.Sprite(
+      new T.SpriteMaterial({
+        map,
+        color,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+        fog: false,
+      }),
+    );
+    s.position.set(x, y, z);
+    s.scale.setScalar(size);
+    scene.add(s);
+  }
+  const moon = new T.Mesh(
+    new T.CircleGeometry(3.2, 72),
+    new T.MeshBasicMaterial({ color: 0xfff6d6, fog: false }),
+  );
+  moon.position.set(13, 10, -35);
+  scene.add(moon);
+  glow(13, 10, -34, 23, "#ffe8bb", 0.95);
+  const dark = "#231a25",
+    red = "#ff421d",
+    gold = "#f8ac4a",
+    roof = "#153242";
+  put(box, "#172634", 0, -0.32, 0, 90, 0.5, 100);
+  for (let j = -17; j <= 6; j++)
+    for (let i = -6; i <= 6; i++) {
+      put(
+        box,
+        ["#465766", "#52646b", "#405266", "#485769"][Math.floor(r() * 4)],
+        i * 1.28 + (j % 2) * 0.64,
+        -0.105 + r() * 0.01,
+        j * 0.81,
+        1.268,
+        0.2,
+        0.798,
+      );
+    }
+  for (let i = 0; i < 10; i++)
+    put(box, "#566471", 0.32, i * 0.105, -3.8 - i * 0.37, 5.5, 0.16, 0.39);
+  function gate(x: number, y: number, z: number, s: number) {
+    function part(
+      c: string,
+      a: number,
+      b: number,
+      w: number,
+      h: number,
+      d: number,
+      tilt = 0,
+      depth = 0,
+    ) {
+      put(
+        box,
+        c,
+        x + a * s,
+        y + b * s,
+        z + depth * s,
+        w * s,
+        h * s,
+        d * s,
+        tilt,
+      );
+    }
+    for (const sign of [-1, 1]) {
+      put(
+        pole,
+        red,
+        x + sign * 1.83 * s,
+        y + 1.93 * s,
+        z,
+        0.42 * s,
+        3.9 * s,
+        0.42 * s,
+        sign * 0.045,
+      );
+      for (const [b, w, h, c] of [
+        [0.32, 0.5, 0.7, dark],
+        [0.69, 0.5, 0.05, gold],
+        [3.68, 0.56, 0.14, dark],
+        [3.55, 0.47, 0.05, gold],
+      ] as const)
+        put(
+          pole,
+          c,
+          x + sign * (1.92 - b * 0.045) * s,
+          y + b * s,
+          z,
+          w * s,
+          h * s,
+          w * s,
+        );
+    }
+    part(red, 0, 3, 5.48, 0.22, 0.24);
+    part(red, 0, 3.83, 6.2, 0.27, 0.45);
+    part(dark, 0, 3.58, 0.65, 1.02, 0.32);
+    part(gold, 0, 3.58, 0.56, 0.88, 0.36);
+    part(dark, 0, 3.58, 0.5, 0.82, 0.38);
+    for (let i = -1; i <= 1; i++)
+      part(gold, 0, 3.58 + i * 0.21, 0.115, 0.115, 0.4, 0.78);
+    for (let i = -16; i <= 16; i++) {
+      let a = i * 0.207,
+        b = 4.09 + 0.39 * (i / 16) ** 4;
+      part(roof, a, b, 0.23, 0.28, 0.89, 0.44 * (i / 16) ** 3);
+      part(dark, a, b - 0.14, 0.23, 0.09, 0.95, 0.44 * (i / 16) ** 3);
+      part("#47818a", a, b + 0.15, 0.22, 0.055, 0.9, 0.44 * (i / 16) ** 3);
+    }
+    for (let i = -16; i <= 16; i++) {
+      const b = 2.47 + 0.39 * (i / 16) ** 2;
+      part("#b99863", i * 0.11, b, 0.13, 0.052, 0.06, i * 0.027);
+      if (i % 4 === 0)
+        for (let j = 0; j < 3; j++)
+          part(
+            "#ffefd6",
+            i * 0.11 + j * 0.028,
+            b - 0.085 - j * 0.093,
+            0.085,
+            0.126,
+            0.02,
+            j === 1 ? -0.48 : 0.32,
+          );
+    }
+  }
+  gate(0.32, 1, -7, 0.92);
+  gate(0.32, 0.2, -13, 0.91);
+  gate(0.32, 0.2, -18, 0.9);
+  const lampMat = new T.MeshBasicMaterial({ color: 0xffda80 });
+  function lantern(x: number, y: number, z: number) {
+    put(box, dark, x, y + 0.52, z, 0.14, 1.04, 0.14);
+    put(box, "#43414a", x, y + 0.15, z, 0.45, 0.3, 0.45);
+    for (const a of [-1, 1]) {
+      put(box, dark, x, y + 1.23 + a * 0.29, z, 0.59, 0.075, 0.59);
+      for (const b of [-1, 1])
+        put(
+          box,
+          dark,
+          x + a * 0.196,
+          y + 1.23,
+          z + b * 0.196,
+          0.037,
+          0.54,
+          0.037,
+        );
+    }
+    put(
+      new T.CylinderGeometry(0.13, 0.52, 0.23, 4),
+      roof,
+      x,
+      y + 1.66,
+      z,
+      1,
+      1,
+      1,
+      0,
+      0.785,
+    );
+    put(rock, dark, x, y + 1.82, z, 0.08, 0.12, 0.08);
+    const light = new T.Mesh(box, lampMat);
+    light.scale.set(0.37, 0.51, 0.37);
+    light.position.set(x, y + 1.23, z);
+    scene.add(light);
+    glow(x, y + 1.23, z + 0.26, 2.9, "#ff761d", 0.94);
+    if (z > -7) {
+      const l = new T.PointLight(0xff7520, 8, 4);
+      l.position.set(x, y + 1.18, z);
+      scene.add(l);
+    }
+  }
+  for (const a of [-1, 1]) {
+    lantern(a * 3, 0, -1.7);
+    lantern(0.32 + a * 2.48, 0.48, -5.35);
+    lantern(0.32 + a * 2.41, 1, -7.6);
+    lantern(0.32 + a * 1.6, 0, -10);
+  }
+  for (let i = 0; i < 470; i++) {
+    const x = r() * 50 - 24,
+      z = -r() * 33;
+    if (Math.abs(x - 1) < 3.6 || (z > -4 && Math.abs(x) < 6)) continue;
+    const w = 0.16 + r() * 0.59;
+    put(pole, "#132334", x, 6, z, w, 15, w, r() * 0.16 - 0.08);
+    for (let j = 0; j < 6; j++)
+      put(
+        rock,
+        "#143447",
+        x + r() * 3 - 1,
+        6 + r() * 7,
+        z,
+        1 + r() * 2,
+        0.6 + r(),
+        1.8,
+        r() * 0.56,
+      );
+  }
+  function branch(
+    a: T.Vector3,
+    angle: number,
+    len: number,
+    w: number,
+    depth: number,
+  ) {
+    const b = a
+      .clone()
+      .add(
+        new T.Vector3(Math.sin(angle) * len, Math.cos(angle) * len, r() - 0.5),
+      );
+    if (Math.abs(b.x - 1) < 2.98 && b.y < 5.9) b.y = 5.9;
+    beam("#221925", a, b, w);
+    if (depth > 0) {
+      for (const t of [-1, 1])
+        branch(
+          b,
+          angle + t * (0.25 + r() * 0.66),
+          len * 0.74,
+          w * 0.63,
+          depth - 1,
+        );
+    } else {
+      for (let j = 0; j < 240; j++) {
+        const n = r() * 6.28,
+          d = Math.sqrt(r()) * 1.25;
+        put(
+          leaf,
+          ["#a20c14", "#ff360c", "#f6531b", "#a30f21"][j % 4],
+          b.x + Math.cos(n) * d,
+          b.y + r() * 0.54 - d * 0.42,
+          b.z + Math.sin(n) * d,
+          0.05 + r() * 0.15,
+          0.025,
+          0.11,
+          r() * 1.6 - 0.8,
+          n,
+          r(),
+        );
+      }
+    }
+  }
+  branch(new T.Vector3(6.65, 0, -4.4), -0.28, 2.8, 0.7, 4);
+  branch(new T.Vector3(-5.4, 0, -4.3), 0.36, 2.65, 0.73, 4);
+  branch(new T.Vector3(-5.8, 0, -9), 0.3, 2.1, 0.55, 3);
+  for (let i = 0; i < 380; i++) {
+    const z = 2 - r() * 16,
+      x = (r() < 0.5 ? -1 : 1) * (3.65 + r() * 5) + (z < -4 ? 1 : 0);
+    const s = 0.15 + r() * 0.93;
+    put(rock, "#223448", x, 0.05, z, s, s * 0.69, s, 0.3, r() * 6);
+    for (let j = 0; j < 12; j++)
+      put(
+        leaf,
+        j % 2 ? "#29716a" : "#456649",
+        x + r() * 1.4 - 0.7,
+        0.18,
+        z + r(),
+        0.062,
+        0.2 + r() * 0.36,
+        0.07,
+        r() * 1.8 - 0.9,
+        r() * 6,
+      );
+  }
+  for (let i = 0; i < 550; i++)
+    put(
+      leaf,
+      i % 2 ? "#cf381a" : "#fa8a35",
+      r() * 10 - 5,
+      0.011,
+      r() * 8 - 5,
+      0.03 + r() * 0.065,
+      0.008,
+      0.035,
+      0,
+      r() * 6,
+    );
+  inlay(scene);
+  // Moss along the stair edges and clusters of five-petalled wildflowers.
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 10; j++) {
+      for (let k = 0; k < 14; k++) {
+        const x = 0.32 + side * (2.85 - r() ** 3 * 1.13);
+        put(
+          rock,
+          k % 3 ? "#507541" : "#334c32",
+          x,
+          j * 0.105 + 0.056,
+          -3.8 - j * 0.37 + r() * 0.33,
+          0.11 + r() * 0.26,
+          0.042 + r() * 0.08,
+          0.14,
+        );
+      }
+    }
+    for (let i = 0; i < 65; i++) {
+      const x = side * (2.95 + r() * 1.62),
+        z = 1 - r() * 6;
+      const y = 0.24 + r() * 0.4;
+      const color = i % 4 ? "#dd997b" : "#ffe8a7";
+      for (let j = 0; j < 6; j++) {
+        const a = j * 1.257,
+          px = x + r() * 0.42,
+          pz = z + r() * 0.4,
+          py = y + r() * 0.23;
+        put(
+          leaf,
+          "#304f42",
+          px,
+          py * 0.22,
+          pz,
+          0.054,
+          py * 0.44,
+          0.067,
+          a * 0.14,
+          a,
+        );
+        put(pole, "#506932", px, py * 0.5, pz, 0.01, py, 0.01);
+        put(
+          leaf,
+          "#718949",
+          px + 0.054,
+          py - 0.11,
+          pz,
+          0.105,
+          0.034,
+          0.05,
+          0.54,
+          a,
+        );
+        for (let k = 0; k < 5; k++) {
+          const b = k * 1.257;
+          put(
+            leaf,
+            color,
+            px + 0.036 * Math.cos(b),
+            py,
+            pz + 0.036 * Math.sin(b),
+            0.034,
+            0.021,
+            0.024,
+            0.33,
+            -b,
+          );
+        }
+        put(rock, "#ffc03f", px, py + 0.012, pz, 0.024, 0.023, 0.024);
+      }
+    }
+    for (let j = 0; j < 9; j++) {
+      const x = side * (4.1 + r() * 2),
+        z = -r() * 7;
+      put(pole, "#273b3e", x, 1.72, z, 0.08, 3.45, 0.08);
+      for (let i = 0; i < 10; i++) {
+        put(
+          leaf,
+          i % 2 ? "#587753" : "#4e8057",
+          x + r() - 0.5,
+          1.2 + r() * 2.3,
+          z,
+          0.067,
+          0.38,
+          0.08,
+          r() * 2 - 1,
+          r() * 6,
+        );
+      }
+    }
+  }
+  // Extend the tree line into the first-person camera's side-view sightline.
+  for (let i = 0; i < 96; i++) {
+    const x = 6 + r() * 21;
+    const z = 16 * r();
+    const w = 0.25 + r() * 0.75;
+    put(pole, "#132334", x, 5, z, w, 12, w, r() * 0.14 - 0.07);
+    put(rock, "#143447", x, 5 + r() * 3, z, 2, 1.2, 2);
+    put(rock, "#223448", x, 0, z, 1.2, r(), 1.2);
+  }
+  const mat = new T.MeshStandardMaterial({
+    roughness: 0.67,
+    flatShading: true,
+  });
+  for (const [g, items] of batches) {
+    const m = new T.InstancedMesh(g, mat, items.length);
+    items.forEach(({ matrix, color }, i) => {
+      m.setMatrixAt(i, matrix);
+      m.setColorAt(i, color);
+    });
+    scene.add(m);
+  }
+  const drift = new T.InstancedMesh(leaf, new T.MeshBasicMaterial(), 210);
+  const seeds = Array.from({ length: 210 }, (_, i) => {
+    drift.setColorAt(i, new T.Color(i % 3 ? "#ffce79" : "#ef421b"));
+    return [r() * 14 - 7, r() * 8, r() * 10 - 8, 0.5 + r()];
+  });
+  scene.add(drift);
+  return (t: number) => {
+    seeds.forEach(([x, y, z, v], i) => {
+      dummy.position.set(
+        x + Math.sin(t * v + y),
+        8 - ((y + t * v * 0.49) % 8),
+        z,
+      );
+      dummy.rotation.set(t * v, i, t * 0.7 + i);
+      dummy.scale.setScalar(i % 3 ? 0.011 : 0.065);
+      dummy.scale.y *= 0.3;
+      dummy.updateMatrix();
+      drift.setMatrixAt(i, dummy.matrix);
+    });
+    drift.instanceMatrix.needsUpdate = true;
+  };
+}

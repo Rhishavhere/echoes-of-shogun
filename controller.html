@@ -1,0 +1,248 @@
+﻿<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Wanderer • Motion</title>
+  <style>
+    body {
+      background: radial-gradient(ellipse at top, #283b45, #08131d 70%);
+      color: #f8ebd4;
+      text-align: center;
+      font: 16px/1.55 system-ui;
+      margin: 0;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+    }
+    main {
+      width: min(86vw, 420px);
+    }
+    h1 {
+      font: normal 44px Georgia;
+      text-transform: capitalize;
+      margin: 18px 0;
+    }
+    small,
+    strong {
+      font: 600 12px system-ui;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #efc687;
+    }
+    button {
+      display: block;
+      width: 100%;
+      background: #a43623;
+      color: white;
+      padding: 18px;
+      margin: 18px auto;
+      border: 1px solid #d0805d;
+      font: 600 14px system-ui;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    output {
+      font: 14px monospace;
+      color: #a9dcd4;
+    }
+  </style>
+  <main>
+    <small>Echoes of the Shogun</small>
+    <h1></h1>
+    <strong id="status">Connecting</strong>
+    <p id="note">
+      Hold your phone upright at chest height, screen facing you. Keep a secure
+      grip.
+    </p>
+    <button disabled>Enable motion</button>
+    <output></output>
+  </main>
+  <script>
+    const button = document.querySelector("button"),
+      state = document.querySelector("strong"),
+      note = document.querySelector("p"),
+      output = document.querySelector("output");
+    document.querySelector("h1").textContent =
+      location.pathname.slice(1) + " hand";
+    const ws = new WebSocket(
+      "wss://" +
+        location.host +
+        location.pathname +
+        "/" +
+        location.hash.slice(1),
+    );
+    let enabled = false,
+      calibrating = false,
+      epoch = 0,
+      epochStart = 0,
+      still = 0,
+      orientation,
+      movement,
+      orientAt = -Infinity,
+      moveAt = -Infinity,
+      previous = 0,
+      lastSent = 0;
+    ws.onopen = () => {
+      state.textContent = "Linked";
+      button.disabled = false;
+    };
+    ws.onclose = () => {
+      enabled = false;
+      button.disabled = true;
+      state.textContent = "Disconnected";
+      note.textContent = "Return to Character and scan a fresh code.";
+      output.textContent = "";
+    };
+    const round = (n) => Math.round(n * 1000) / 1000;
+    function calibrate() {
+      calibrating = true;
+      still = 0;
+      epochStart = performance.now();
+      state.textContent = "Hold still";
+      note.textContent = "Keep the screen facing you in your neutral pose.";
+      button.textContent = "Recenter";
+    }
+    button.onclick = async () => {
+      if (enabled) {
+        calibrate();
+        return;
+      }
+      try {
+        if (
+          !window.isSecureContext ||
+          !window.DeviceOrientationEvent ||
+          !window.DeviceMotionEvent
+        )
+          throw Error(
+            "Motion sensors are unavailable. Check HTTPS and browser support.",
+          );
+        const permissions = await Promise.all(
+          [DeviceOrientationEvent, DeviceMotionEvent].map((api) =>
+            api.requestPermission ? api.requestPermission() : "granted",
+          ),
+        );
+        if (permissions.includes("denied"))
+          throw Error("Allow motion access in browser settings, then retry.");
+        enabled = true;
+        calibrate();
+        navigator.wakeLock?.request("screen").catch(() => {});
+      } catch (e) {
+        note.textContent = e.message;
+        state.textContent = "Motion unavailable";
+      }
+    };
+    window.addEventListener("deviceorientation", (e) => {
+      if (!enabled || ![e.beta, e.gamma].every(Number.isFinite)) return;
+      orientation = [e.alpha ?? 0, e.beta, e.gamma];
+      orientAt = performance.now();
+    });
+    let gravitySign = 0;
+    window.addEventListener("devicemotion", (e) => {
+      if (!enabled) return;
+      const a = e.acceleration,
+        r = e.rotationRate;
+      let xyz =
+        a && [a.x, a.y, a.z].every(Number.isFinite) ? [a.x, a.y, a.z] : null;
+      // Some devices expose only acceleration including gravity. In device
+      // coordinates the world vertical is the third row of Rz(alpha)Rx(beta)Ry(gamma).
+      const full = e.accelerationIncludingGravity;
+      if (
+        !xyz &&
+        orientation &&
+        full &&
+        [full.x, full.y, full.z].every(Number.isFinite)
+      ) {
+        const b = (orientation[1] * Math.PI) / 180,
+          g = (orientation[2] * Math.PI) / 180;
+        const vertical = [
+          -Math.cos(b) * Math.sin(g),
+          Math.sin(b),
+          Math.cos(b) * Math.cos(g),
+        ];
+        const raw = [full.x, full.y, full.z];
+        if (!gravitySign)
+          gravitySign = Math.sign(
+            raw.reduce((sum, n, i) => sum + n * vertical[i], 0),
+          );
+        if (gravitySign)
+          xyz = raw.map((v, i) => v - vertical[i] * gravitySign * 9.81);
+      }
+      movement = [
+        ...(xyz ?? [0, 0, 0]),
+        r?.beta ?? 0,
+        r?.gamma ?? 0,
+        r?.alpha ?? 0,
+      ];
+      moveAt = performance.now();
+      movement.linear = !!xyz;
+    });
+    setInterval(() => {
+      if (ws.readyState !== 1 || ws.bufferedAmount > 1024) return;
+      const now = performance.now();
+      function idle() {
+        if (now - lastSent > 500) {
+          ws.send("[]");
+          lastSent = now;
+        }
+      }
+      if (!enabled) {
+        idle();
+        return;
+      }
+      const motionFresh = now - moveAt < 300;
+      if ((now - orientAt > 500 && !motionFresh) || !orientation) {
+        if (now - epochStart > 1800) {
+          state.textContent = "Waiting for sensors";
+          note.textContent =
+            "Check motion permissions and keep this page visible. Move slightly, then recenter.";
+          output.textContent = "";
+        }
+        idle();
+        return;
+      }
+      const m = motionFresh ? movement : [0, 0, 0, 0, 0, 0];
+      const acceleration = Math.hypot(...m.slice(0, 3));
+      if (calibrating) {
+        if (acceleration > 1.6 || Math.hypot(...m.slice(3)) > 25) still = 0;
+        else if (!still) still = now;
+        if (!still || now - still < 700) {
+          idle();
+          return;
+        }
+        epoch++;
+        calibrating = false;
+        note.textContent =
+          "Move naturally. Raise your hand to guard. Return to neutral between reaches.";
+      }
+      if (Math.max(orientAt, moveAt) <= previous) {
+        idle();
+        return;
+      }
+      previous = Math.max(orientAt, moveAt);
+      state.textContent = m.linear ? "Motion live" : "Orientation only";
+      output.textContent =
+        "Tilt " +
+        Math.round(orientation[1]) +
+        "°   " +
+        (m.linear
+          ? acceleration.toFixed(1) + " m/s²"
+          : "No linear acceleration");
+      const values = [
+        epoch,
+        Math.round(now),
+        ...orientation.map(round),
+        ...m.map(round),
+      ];
+      ws.send(JSON.stringify(values));
+      lastSent = now;
+    }, 20);
+    document.onvisibilitychange = () => {
+      if (document.hidden) ws.close();
+    };
+  </script>
+</html>

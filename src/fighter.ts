@@ -1,0 +1,368 @@
+import * as T from "three";
+import { solveArm, type Hand, type Pair } from "./hands.ts";
+import type { Duel } from "./duel";
+export function shadowTexture() {
+  const shade = document.createElement("canvas");
+  shade.width = shade.height = 128;
+  const ctx = shade.getContext("2d")!;
+  const radial = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  radial.addColorStop(0, "#02030b");
+  radial.addColorStop(0.45, "#040714bc");
+  radial.addColorStop(1, "#04071400");
+  ctx.fillStyle = radial;
+  ctx.fillRect(0, 0, 128, 128);
+  return new T.CanvasTexture(shade);
+}
+export function fighter(
+  scene: T.Object3D,
+  rival: boolean,
+  shadowMap: T.Texture | null = null,
+) {
+  function group(parent: T.Object3D, x = 0, y = 0, z = 0) {
+    const g = new T.Group();
+    parent.add(g);
+    g.position.set(x, y, z);
+    return g;
+  }
+  const root = group(scene),
+    body = group(root, 0, 0.86),
+    head = group(body, 0, 0.73, 0.04);
+  const ink = "#131422",
+    cloth = rival ? "#323046" : "#efe2bf",
+    skin = "#bf7851",
+    belt = rival ? "#d38d31" : "#a72817",
+    hair = "#100f19";
+  function add(
+    g: T.Object3D,
+    geo: T.BufferGeometry,
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+  ) {
+    const m = new T.Mesh(
+      geo,
+      new T.MeshStandardMaterial({ color: c, flatShading: true }),
+    );
+    m.position.set(x, y, z);
+    g.add(m);
+    return m;
+  }
+  function oval(
+    g: T.Object3D,
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+  ) {
+    const m = add(g, new T.DodecahedronGeometry(), c, x, y, z);
+    m.scale.set(w, h, d);
+    return m;
+  }
+  function layer(
+    g: T.Object3D,
+    c: string,
+    y: number,
+    h: number,
+    top: number,
+    bottom: number,
+    depth = 1,
+  ) {
+    const m = add(g, new T.CylinderGeometry(top, bottom, h, 10), c, 0, y, 0);
+    m.scale.z = depth;
+    return m;
+  }
+  layer(body, cloth, 0.31, 0.56, 0.335, 0.19, 0.61);
+  layer(body, cloth, 0.01, 0.27, 0.2, 0.32, 0.68);
+  layer(body, ink, 0.115, 0.15, 0.244, 0.25, 0.74);
+  layer(body, belt, 0.14, 0.04, 0.25, 0.25, 0.76);
+  layer(body, skin, 0.61, 0.22, 0.105, 0.11);
+  oval(head, skin, 0, 0.025, 0.02, 0.162, 0.207, 0.17);
+  oval(head, hair, 0, 0.109, -0.028, 0.197, 0.204, 0.19);
+  oval(head, hair, 0, 0.252, -0.111, 0.085, 0.118, 0.095);
+  const tie = layer(head, belt, 0.211, 0.04, 0.085, 0.092);
+  tie.position.z = -0.086;
+  for (let j = -2; j <= 2; j++)
+    oval(head, hair, j * 0.057, 0.035, -0.124, 0.068, 0.13, 0.063).rotation.z =
+      j * 0.14;
+  for (const sign of [-1, 1]) {
+    oval(head, hair, sign * 0.143, 0.05, 0.063, 0.037, 0.119, 0.055);
+    oval(
+      head,
+      ink,
+      sign * 0.063,
+      0.053,
+      0.164,
+      0.055,
+      0.016,
+      0.018,
+    ).rotation.z = sign * 0.21;
+    const lapel = oval(
+      body,
+      rival ? belt : "#887967",
+      sign * 0.084,
+      0.432,
+      0.158,
+      0.048,
+      0.235,
+      0.032,
+    );
+    lapel.rotation.z = -sign * 0.58;
+  }
+  oval(head, ink, 0, -0.055, 0.103, 0.145, 0.115, 0.103);
+  for (const sign of [-1, 1]) {
+    oval(head, "#faad4e", sign * 0.062, 0.043, 0.176, 0.024, 0.006, 0.005);
+    for (let j = 0; j < 3; j++)
+      oval(
+        head,
+        rival ? belt : "#674838",
+        sign * (0.044 + j * 0.009),
+        -0.047 - j * 0.024,
+        0.19 - j * 0.003,
+        0.034,
+        0.005,
+        0.008,
+      ).rotation.z = sign * 0.38;
+  }
+  if (rival) {
+    for (let i = 0; i < 24; i++) {
+      const rib = group(head, 0, 0.162, 0);
+      rib.rotation.y = (i * Math.PI) / 12;
+      oval(rib, "#78523a", 0, 0, 0.215, 0.005, 0.006, 0.165).rotation.x = 0.32;
+    }
+    layer(head, ink, 0.158, 0.18, 0.085, 0.36);
+    layer(head, belt, 0.076, 0.021, 0.344, 0.364);
+  }
+  for (let j = 0; j < 3; j++)
+    oval(
+      body,
+      rival ? "#77172a" : "#d32a14",
+      0,
+      0.55 + j * 0.036,
+      0,
+      0.292 - j * 0.02,
+      0.084,
+      0.228,
+    ).rotation.z = 0.22 - j * 0.17;
+  // Stitched circular crest on the back
+  const crest = add(
+    body,
+    new T.TorusGeometry(0.086, 0.009, 5, 32),
+    ink,
+    0,
+    0.362,
+    -0.17,
+  );
+  crest.rotation.x = -0.15;
+  for (let i = 0; i < 3; i++)
+    oval(
+      body,
+      ink,
+      Math.sin(i * 2.094) * 0.042,
+      0.36 + Math.cos(i * 2.094) * 0.042,
+      -0.177,
+      0.029,
+      0.028,
+      0.012,
+    );
+  layer(body, "#bc854a", 0.075, 0.014, 0.253, 0.254, 0.76);
+  for (const s of [-1, 1]) {
+    const end = group(body, s * 0.054, 0.13, -0.19);
+    end.rotation.z = s * 0.32;
+    end.rotation.x = 0.22;
+    add(end, new T.BoxGeometry(0.067, 0.29, 0.024), belt, 0, -0.13, 0);
+    add(end, new T.BoxGeometry(0.07, 0.011, 0.027), "#ffd089", 0, -0.25, 0);
+    oval(body, belt, s * 0.048, 0.136, -0.19, 0.071, 0.055, 0.066);
+  }
+  const tails = [0, 1].map((i) => {
+    const base = group(body, 0, 0.57, -0.186);
+    let joint = base;
+    return Array.from({ length: 12 }, (_, j) => {
+      joint = group(joint, 0, 0, j ? -0.087 : 0);
+      add(
+        joint,
+        new T.BoxGeometry(0.123 - j * 0.004, 0.018, 0.104),
+        i ? "#ff391a" : "#ae1917",
+        0,
+        0,
+        -0.05,
+      );
+      return joint;
+    });
+  });
+  const arms = [-1, 1].map((s) => {
+    const leg = group(root, s * 0.19, 0.85, -s * 0.074);
+    leg.rotation.z = s * 0.26;
+    leg.rotation.x = -s * 0.2;
+    layer(leg, ink, -0.23, 0.49, 0.195, 0.137);
+    oval(leg, ink, 0, -0.38, 0, 0.177, 0.199, 0.175);
+    layer(leg, "#352932", -0.63, 0.34, 0.102, 0.08);
+    for (let j = 0; j < 4; j++)
+      layer(
+        leg,
+        "#79574a",
+        -0.57 - j * 0.046,
+        0.026,
+        0.104 - j * 0.005,
+        0.104 - j * 0.005,
+      );
+    oval(leg, ink, 0, -0.79, 0.057, 0.117, 0.095, 0.19);
+    const arm = group(body, s * 0.297, 0.487);
+    oval(arm, cloth, 0, -0.097, 0, 0.149, 0.209, 0.159);
+    layer(arm, cloth, -0.21, 0.206, 0.128, 0.159);
+    layer(arm, rival ? belt : "#aa987d", -0.301, 0.035, 0.164, 0.16);
+    const fore = group(arm, 0, -0.337);
+    layer(fore, skin, -0.138, 0.32, 0.094, 0.069);
+    for (let j = 0; j < 6; j++)
+      layer(
+        fore,
+        j % 2 ? "#59322a" : "#794735",
+        -0.1 - j * 0.037,
+        0.043,
+        0.101 - j * 0.005,
+        0.1 - j * 0.005,
+      );
+    oval(fore, skin, 0, -0.348, 0.018, 0.1, 0.11, 0.102);
+    for (let n = -1.5; n < 2; n++)
+      oval(fore, skin, n * 0.039, -0.401, 0.047, 0.026, 0.052, 0.052);
+    oval(fore, skin, -s * 0.07, -0.346, 0.074, 0.045, 0.072, 0.038);
+    layer(fore, belt, -0.273, 0.023, 0.086, 0.088);
+    layer(arm, ink, -0.27, 0.016, 0.16, 0.16);
+    return { arm, fore, s };
+  });
+  const shadow = new T.Mesh(
+    new T.PlaneGeometry(1.88, 1.88),
+    new T.MeshBasicMaterial({
+      map: shadowMap,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.92,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.scale.y = 0.56;
+  shadow.position.y = 0.016;
+  root.add(shadow);
+  for (const sign of [-1, 1]) {
+    const foot = shadow.clone();
+    foot.position.set(0.392 * sign, 0.017, sign * 0.08);
+    foot.scale.set(0.24, 0.36, 1);
+    root.add(foot);
+  }
+  // Only the active arms should be visible from inside the player rig.
+  if (!rival) {
+    root.traverse((node) => node.layers.set(1));
+    arms.forEach(({ arm }) => arm.traverse((node) => node.layers.set(0)));
+  }
+  const smooth = arms.map(() => ({
+    target: { x: 0, y: -0.13, z: 0.39, roll: 0 },
+    weight: 0,
+  }));
+  let advance = 0,
+    lean = 0,
+    drop = 0;
+  return {
+    root,
+    head,
+    animate(
+      t: number,
+      d: Duel,
+      mix: number,
+      control?: {
+        lean: number;
+        drop: number;
+        free: boolean;
+        hands: Pair<Hand | null>;
+      },
+      dt = 1 / 60,
+    ) {
+      const blend = 1 - Math.exp(-dt * 22);
+      lean += ((control?.lean ?? 0) - lean) * blend;
+      drop += ((control?.drop ?? 0) - drop) * blend;
+      // Follow measured reach independently of the combat cooldown.
+      const reach = control?.free
+        ? Math.max(...control.hands.map((h) => h?.z ?? 0))
+        : 0;
+      advance += (T.MathUtils.smoothstep(reach, 0.46, 0.68) - advance) * blend;
+      const strike = rival
+        ? Math.max(
+            0,
+            1 - Math.abs(d.next - 0.008) / 0.21,
+            d.beat > 0 && d.next > 1.4
+              ? 1 - ([2.2, 1.75, 2.45, 1.9][(d.beat - 1) % 4] - d.next) / 0.28
+              : 0,
+          )
+        : control?.free
+          ? 0
+          : Math.max(0, 1 - Math.abs(d.attack - 0.33) / 0.195);
+      const wind = rival ? Math.max(0, 1 - Math.abs(d.next - 0.38) / 0.36) : 0;
+      const slip = rival
+        ? 0
+        : Math.sin((Math.max(0, d.evade) * Math.PI) / 0.68);
+      const hit = Math.max(0, rival ? d.recoil : d.hurt);
+      const side = rival
+        ? (d.beat - Number(d.next > 1.4 && d.beat > 0)) % 2
+          ? 1
+          : -1
+        : -d.side;
+      const guard = rival
+        ? !!d.cover && d.attack < 0.43
+        : d.guard && !control?.free;
+      root.position.set(
+        (rival ? 1 : -1) * (0.82 - 0.52 * strike - advance * 0.46 + hit * 0.3) +
+          (1 - mix) * 0.19,
+        0,
+        (rival ? -2.5 : 0.98) * (1 - mix) + slip * d.direction * 0.48,
+      );
+      root.rotation.y =
+        (rival ? -0.84 : 2.76) * (1 - mix) + (rival ? -1.49 : 1.63) * mix;
+      body.position.y =
+        0.86 +
+        0.017 * Math.sin(3 * t + Number(rival)) -
+        Math.max(0.19 * drop, (d.direction === 0 ? 0.28 : 0.18) * slip);
+      body.rotation.set(
+        0.08 +
+          Math.max(drop, d.direction === 0 ? slip : 0) * 0.34 +
+          strike * 0.32 +
+          advance * 0.14 -
+          hit * 1.65 -
+          wind * 0.24,
+        -side * strike * 0.33 + side * wind * 0.5,
+        0.02 * Math.sin(t * 2) + slip * d.direction * 0.18 + lean * 0.25,
+      );
+      arms.forEach(({ arm, fore, s }, index) => {
+        const reach = side === s ? strike : 0;
+        arm.rotation.set(
+          -0.19 - mix * 0.44 - reach * 0.91 - (guard ? 0.49 : 0) + wind * 0.55,
+          0,
+          s * (0.23 - 0.33 * mix - 0.22 * reach - (guard ? 0.2 : 0)),
+        );
+        fore.rotation.x =
+          -0.23 - mix * 1.35 + reach * 1.48 - (guard ? 0.32 : 0);
+        const tracked = control?.hands[s === 1 ? 0 : 1],
+          state = smooth[index];
+        state.weight += ((tracked ? 1 : 0) - state.weight) * blend;
+        if (tracked)
+          for (const key of ["x", "y", "z", "roll"] as const)
+            state.target[key] += (tracked[key] - state.target[key]) * blend;
+        if (state.weight > 0.001) {
+          const pose = solveArm(state.target, s);
+          arm.quaternion.slerp(pose.upper, state.weight);
+          fore.quaternion.slerp(pose.lower, state.weight);
+        }
+      });
+      tails.forEach((tail, i) =>
+        tail.forEach((j, k) => {
+          j.rotation.y =
+            k === 0 ? -0.95 + i * 0.15 : Math.sin(4 * t - k * 0.59 + i) * 0.108;
+          j.rotation.x =
+            k === 0 ? -0.28 - i * 0.19 : Math.cos(4 * t - k * 0.5 + i) * 0.082;
+          j.rotation.z = k === 0 ? 0.58 : 0.065;
+        }),
+      );
+    },
+  };
+}
