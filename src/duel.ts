@@ -48,6 +48,62 @@ export class Duel {
   right = 0;
   hits = 0;
   guards = 0;
+  perfectGuards = 0;
+  chain = 0;
+  bestChain = 0;
+  lastHit = -10;
+  lastHand: Side | 0 = 0;
+  guardAt = -10;
+  dodgeAt = -10;
+  reactions: number[] = [];
+  impactPower = 0;
+  story = false;
+  secondWind = false;
+  phaseCue = 0;
+  get accuracy() {
+    return this.left + this.right
+      ? Math.round((this.hits * 100) / (this.left + this.right))
+      : 0;
+  }
+  get reactionMs() {
+    return this.reactions.length
+      ? Math.round(
+          (this.reactions.reduce((a, b) => a + b, 0) * 1000) /
+            this.reactions.length,
+        )
+      : null;
+  }
+  private response(at: number) {
+    const delay = 0.67 - (this.time - at);
+    if (delay >= 0 && delay <= 0.67) this.reactions.push(delay);
+  }
+  get rank() {
+    const defense = (this.guards + this.dodges) / Math.max(this.beat, 1);
+    const score = this.accuracy * 0.45 + defense * 35 + this.hp * 0.2;
+    return !this.hp
+      ? "D"
+      : score >= 90
+        ? "S"
+        : score >= 75
+          ? "A"
+          : score >= 55
+            ? "B"
+            : "C";
+  }
+  get readScore() {
+    return [this.roundReadCorrect, this.roundReadAttempts];
+  }
+  get forecast() {
+    return predictNextStrike(
+      this.actionHistory,
+      this.left,
+      this.right,
+      this.roundTransitions,
+      this.memory,
+      this.roundReadCorrect,
+      this.roundReadAttempts,
+    );
+  }
   dodges = 0;
   counters = 0;
   deflections = 0;
@@ -259,15 +315,7 @@ export class Duel {
     this.guard = false;
     this.side = side;
     this.attack = 0.58;
-    const pred = predictNextStrike(
-      this.actionHistory,
-      this.left,
-      this.right,
-      this.roundTransitions,
-      this.memory,
-      this.roundReadCorrect,
-      this.roundReadAttempts,
-    );
+    const pred = this.forecast;
     this.prediction = pred;
     if (
       pred.side !== 0 &&
@@ -282,6 +330,7 @@ export class Duel {
       this.bias ||
       (pred.confidence >= LEARNING_TUNING.predictionConfidence ? pred.side : 0);
     this.cover =
+      this.time - this.defended > 0.32 &&
       anticipated === side &&
       (this.chapter === 2 ||
         (this.left + this.right) % (4 - this.chapter) === 0) &&
@@ -325,6 +374,7 @@ export class Duel {
   }
   private beginDodge(side: Side | 0) {
     this.guard = false;
+    this.dodgeAt = this.time;
     this.direction = side;
     this.evade = 0.68;
     this.pushSound("swing");
@@ -332,6 +382,16 @@ export class Duel {
   event(label: string, hit: boolean) {
     this.notice = label;
     this.fade = 0.63;
+    this.impactPower =
+      label === "Counter"
+        ? 1.5
+        : label === "Perfect guard"
+          ? 1.2
+          : label === "Hit"
+            ? 1
+            : hit
+              ? 0.78
+              : 0.4;
     this.impact = hit ? 0.16 : 0.06;
     this.pushSound(hit ? "hit" : "block");
   }
@@ -345,6 +405,7 @@ export class Duel {
       return;
     }
     if (this.phase !== "fight") return;
+    this.phaseCue = Math.max(0, this.phaseCue - dt);
     this.time += dt;
     this.swing = Math.max(0, this.swing - dt);
     this.fade = Math.max(0, this.fade - dt);
@@ -359,24 +420,49 @@ export class Duel {
       this.time <= this.pendingAction.expiresAt
     )
       this.attack = 0;
+    const wasGuarding = this.guard;
     this.guard =
       blocking && this.attack <= 0.24 && this.evade <= 0 && this.hurt <= 0;
+    if (this.guard && !wasGuarding) this.guardAt = this.time;
     const old = this.attack;
     this.attack = Math.max(0, this.attack - dt);
     if (!this.practiceMode && old > 0.33 && this.attack <= 0.33) {
       if (this.cover) {
+        this.chain = 0;
         this.deflections++;
         this.recordOutcome("deflected");
         this.event("Deflected", false);
       } else {
         const counter = this.beat > 0 && this.time - this.defended < 0.72;
         if (counter) this.counters++;
+        this.chain =
+          this.time - this.lastHit < 1.45 && this.lastHand !== this.side
+            ? this.chain + 1
+            : 1;
+        this.lastHit = this.time;
+        this.lastHand = this.side;
+        this.bestChain = Math.max(this.bestChain, this.chain);
         this.recordOutcome(counter ? "countered" : "hit");
         this.enemy = Math.max(
           0,
-          this.enemy - (counter ? 21 : 12) - (2 - this.chapter) * 3,
+          this.enemy -
+            (counter ? 21 : 12) -
+            (2 - this.chapter) * 3 -
+            (this.story ? Math.min(4, this.chain - 1) : 0),
         );
-        this.recoil = 0.29;
+        if (
+          this.story &&
+          this.chapter === 2 &&
+          this.enemy > 0 &&
+          this.enemy <= 50 &&
+          !this.secondWind
+        ) {
+          this.secondWind = true;
+          this.phaseCue = 1.8;
+          this.next = Math.max(1.35, this.next);
+          this.pushSound("phase");
+        }
+        this.recoil = counter ? 0.4 : 0.29;
         this.hits++;
         this.event(counter ? "Counter" : "Strike", true);
       }
@@ -428,6 +514,7 @@ export class Duel {
         this.evade > 0.17 && this.direction === this.enemySide;
       if (cleanEvade) {
         this.defended = this.time;
+        this.response(this.dodgeAt);
         this.dodges++;
         this.recordAction("E");
         this.recordOutcome("evaded");
@@ -436,6 +523,7 @@ export class Duel {
         else this.dodgeCenter++;
         this.event("Evaded", false);
       } else if (clippedEvade) {
+        this.chain = 0;
         this.hp = Math.max(0, this.hp - 10);
         this.recordOutcome("taken");
         this.hurt = 0.24;
@@ -446,8 +534,15 @@ export class Duel {
         this.guards++;
         this.recordAction("G");
         this.recordOutcome("guarded");
-        this.event("Guarded", false);
+        this.response(this.guardAt);
+        const perfect = this.time - this.guardAt <= 0.16;
+        if (perfect) {
+          this.perfectGuards++;
+          this.recoil = 0.25;
+        }
+        this.event(perfect ? "Perfect guard" : "Guarded", false);
       } else {
+        this.chain = 0;
         this.hp = Math.max(0, this.hp - [11, 15, 20][this.chapter]);
         this.recordOutcome("taken");
         this.hurt = 0.34;
@@ -468,6 +563,12 @@ export class Duel {
           this.dodges,
           this.beat,
         );
+      if (this.story) {
+        if (this.chapter === 0) this.next += 0.3;
+        if (this.chapter === 1 && this.beat % 3 === 1) this.next = 1.05;
+        if (this.secondWind) this.next = Math.max(1.02, this.next * 0.7);
+        if (this.notice === "Perfect guard") this.next += 0.45;
+      }
       this.updateAttackPlan(this.beat);
     }
     if (!this.hp || !this.enemy) {

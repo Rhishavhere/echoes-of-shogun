@@ -889,3 +889,42 @@ test("OpenVINO setup explains incomplete poses and allows evasion with phones ra
     assert.equal(mapper.read(moved).action, action);
   }
 });
+
+test("timing and combo metrics count real exchanges and reset on restart", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.next = 0.68;
+  advance(d, 34, false);
+  advance(d, 7, true);
+  assert.equal(d.perfectGuards, 1);
+  assert.ok(d.reactionMs > 530 && d.reactionMs < 620);
+  d.next = 6;
+  d.strike(1);
+  advance(d, 36, false);
+  d.strike(-1);
+  advance(d, 36, false);
+  assert.equal(d.bestChain, 2);
+  assert.equal(d.accuracy, 100);
+  d.start();
+  assert.equal(d.bestChain, 0);
+  assert.equal(d.reactionMs, null);
+});
+test("holding guard before a warning does not earn a perfect or reaction sample", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  advance(d, 123);
+  assert.equal(d.guards, 1);
+  assert.equal(d.perfectGuards, 0);
+  assert.equal(d.reactionMs, null);
+});
+test("Marshal enters his second phase once at half health in story mode", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.story = true;
+  d.enemy = 55;
+  d.next = 2;
+  d.strike(1);
+  advance(d, 18, false);
+  assert.ok(d.secondWind && d.phaseCue > 0);
+  assert.equal(d.consumeSounds().filter((s) => s === "phase").length, 1);
+});

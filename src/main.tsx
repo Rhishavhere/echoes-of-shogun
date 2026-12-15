@@ -52,6 +52,7 @@ function start() {
   road.reset();
   resetFighters?.();
   d.start();
+  d.story = road.active;
   d.chapter = road.active ? road.index : 2;
   blocking = false;
   tone(142, 44, 1.5, 0.5);
