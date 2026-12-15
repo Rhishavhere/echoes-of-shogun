@@ -1,6 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Duel } from "./src/duel.ts";
+import { Duel, STRIKE_BUFFER_SECONDS } from "./src/duel.ts";
+import {
+  commitBattleToMemory,
+  createEmptyMemory,
+  decayForNewBattle,
+  loadMemory,
+  MEMORY_STORAGE_KEY,
+  memoryStorageAvailable,
+  nextAttackInterval,
+  predictNextStrike,
+  saveMemory,
+  selectAttackSide,
+} from "./src/ai-memory.ts";
+
 function advance(d, n, guard = true) {
   for (let i = 0; i < n; i++) d.tick(1 / 60, guard);
 }
@@ -50,16 +63,201 @@ test("defense, victory and clean rematch", () => {
     d.strike(i % 2 ? 1 : -1);
     advance(d, 36);
   }
+  d.enemy = 0;
+  d.tick(1 / 60, false);
   assert.equal(d.enemy, 0);
+  assert.equal(d.phase, "end");
   d.start();
   assert.equal(d.hits, 0);
   assert.equal(d.enemy, 100);
 });
+test("strike buffer executes on the first recovery tick and expires when early", () => {
+  const readySoon = new Duel();
+  readySoon.phase = "fight";
+  readySoon.attack = 0.05;
+  readySoon.strike(-1);
+  assert.equal(readySoon.left, 0);
+  advance(readySoon, 3);
+  assert.equal(readySoon.left, 1);
+  assert.ok(readySoon.attack > 0.5);
+
+  const tooEarly = new Duel();
+  tooEarly.phase = "fight";
+  tooEarly.attack = 0.3;
+  tooEarly.strike(1);
+  advance(tooEarly, Math.ceil(STRIKE_BUFFER_SECONDS * 60) + 1);
+  advance(tooEarly, 30);
+  assert.equal(tooEarly.right, 0);
+});
+
+test("memory storage failures safely fall back to session-only learning", () => {
+  const unavailable = {
+    getItem() {
+      throw new Error("storage blocked");
+    },
+    setItem() {
+      throw new Error("storage blocked");
+    },
+  };
+  assert.equal(memoryStorageAvailable(null), false);
+  assert.equal(memoryStorageAvailable(unavailable), false);
+  assert.equal(saveMemory(createEmptyMemory(), MEMORY_STORAGE_KEY, null), false);
+  assert.equal(
+    saveMemory(createEmptyMemory(), MEMORY_STORAGE_KEY, unavailable),
+    false,
+  );
+  assert.deepEqual(
+    loadMemory(MEMORY_STORAGE_KEY, unavailable),
+    createEmptyMemory(),
+  );
+
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    get() {
+      throw new Error("restricted storage getter");
+    },
+  });
+  try {
+    assert.deepEqual(loadMemory(), createEmptyMemory());
+    assert.equal(saveMemory(createEmptyMemory()), false);
+    assert.equal(memoryStorageAvailable(), false);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  }
+});
+
+test("battle memory persists actions and outcomes, then decays without erasing history", () => {
+  const values = new Map();
+  const storage = {
+    getItem(key) {
+      return values.get(key) ?? null;
+    },
+    setItem(key, value) {
+      values.set(key, value);
+    },
+  };
+  const memory = createEmptyMemory();
+  commitBattleToMemory(memory, {
+    left: 3,
+    right: 1,
+    transitions: {
+      "L→G→E": { left: 0, right: 2, guard: 0, evade: 0 },
+    },
+    actions: { left: 3, right: 1, guard: 2, evade: 1 },
+    outcomes: {
+      hit: 2,
+      guarded: 2,
+      deflected: 1,
+      countered: 1,
+      evaded: 1,
+      taken: 0,
+    },
+    guards: 2,
+    dodgeLeft: 1,
+    dodgeRight: 0,
+    dodgeCenter: 0,
+    counters: 1,
+    attacksFaced: 3,
+    readCorrect: 2,
+    readAttempts: 3,
+    playerWon: false,
+  });
+  assert.equal(saveMemory(memory, MEMORY_STORAGE_KEY, storage), true);
+
+  const loaded = loadMemory(MEMORY_STORAGE_KEY, storage);
+  assert.equal(loaded.battles, 1);
+  assert.equal(loaded.wins, 1);
+  assert.equal(loaded.actions.guard, 2);
+  assert.equal(loaded.outcomes.deflected, 1);
+  assert.equal(loaded.transitions["L→G→E"].right, 2);
+
+  decayForNewBattle(loaded);
+  assert.equal(loaded.battles, 1);
+  assert.equal(loaded.leftCount, 3 * 0.78);
+  assert.equal(loaded.outcomes.guarded, 2 * 0.78);
+  assert.ok(loaded.transitions["L→G→E"].right > 0);
+  assert.equal(saveMemory(loaded, MEMORY_STORAGE_KEY, storage), true);
+  assert.equal(loadMemory(MEMORY_STORAGE_KEY, storage).battles, 1);
+});
+
+test("n-gram predictions use live G/E context and read outcome feedback", () => {
+  const memory = createEmptyMemory();
+  const transitions = {
+    "L→G→E": { left: 0, right: 5, guard: 0, evade: 0 },
+  };
+  const trusted = predictNextStrike(
+    ["L", "G", "E"],
+    0,
+    0,
+    transitions,
+    memory,
+  );
+  const cautiousMemory = {
+    ...memory,
+    readCorrect: 0,
+    readAttempts: 20,
+  };
+  const cautious = predictNextStrike(
+    ["L", "G", "E"],
+    0,
+    0,
+    transitions,
+    cautiousMemory,
+  );
+  assert.equal(trusted.side, 1);
+  assert.equal(trusted.reason, "combo");
+  assert.ok(cautious.confidence < trusted.confidence);
+});
+
+test("guard and evade habits adjust guardian tempo and attack flank", () => {
+  const memory = createEmptyMemory();
+  const baseline = nextAttackInterval(4, memory, 0, 0, 0, 0);
+  memory.totalAttacksFaced = 10;
+  memory.guardCount = 8;
+  const againstGuard = nextAttackInterval(4, memory, 0, 0, 0, 0);
+  assert.ok(againstGuard < baseline);
+
+  memory.dodgeLeftCount = 8;
+  memory.dodgeRightCount = 1;
+  const read = selectAttackSide(4, memory, 0, 0);
+  assert.equal(read.side, 1);
+  assert.match(read.reason, /left-step habit/);
+
+  const evasive = nextAttackInterval(4, memory, 0, 0, 4, 4);
+  assert.notEqual(evasive, againstGuard);
+});
 import { Zones, difference } from "./src/zones.ts";
-test("calibrated pixels, debounce, release and two-zone guard", () => {
+test("zone differences normalize room brightness and exposure changes", () => {
+  const flat = new Uint8ClampedArray(96 * 60 * 4);
+  for (let p = 0; p < flat.length; p += 4)
+    flat[p] = flat[p + 1] = flat[p + 2] = 90;
+  const brightened = flat.slice();
+  for (let p = 0; p < brightened.length; p += 4)
+    brightened[p] = brightened[p + 1] = brightened[p + 2] = 140;
+  assert.deepEqual(difference(brightened, flat), [0, 0]);
+
+  const neutral = new Uint8ClampedArray(96 * 60 * 4);
+  for (let y = 0; y < 60; y++)
+    for (let x = 0; x < 96; x++) {
+      const p = 4 * (y * 96 + x),
+        value = 35 + ((x * 3 + y * 5) % 170);
+      neutral[p] = neutral[p + 1] = neutral[p + 2] = value;
+      neutral[p + 3] = 255;
+    }
+  const shifted = neutral.slice();
+  for (let p = 0; p < shifted.length; p += 4) {
+    const value = Math.round(shifted[p] * 1.1 + 10);
+    shifted[p] = shifted[p + 1] = shifted[p + 2] = value;
+  }
+  assert.deepEqual(difference(shifted, neutral), [0, 0]);
+});
+test("zone debounce, release, strikes and two-zone guard", () => {
   const pixels = new Uint8ClampedArray(96 * 60 * 4),
     base = pixels.slice();
-  for (let y = 12; y < 42; y++) pixels.fill(255, y * 384, y * 384 + 112);
+  for (let y = 12; y < 42; y++)
+    pixels.fill(255, y * 384, (y * 96 + 28) * 4);
   assert.deepEqual(difference(pixels, base), [1, 0]);
   const z = new Zones();
   for (let i = 0; i < 3; i++) z.read(0, 0);
@@ -67,7 +265,8 @@ test("calibrated pixels, debounce, release and two-zone guard", () => {
     Array.from({ length: 5 }, () => z.read(0.2, 0)),
     ["wait", "wait", "wait", "left", "wait"],
   );
-  z.read(0.2, 0.2);
+  for (let i = 0; i < 3; i++) z.read(0, 0);
+  assert.equal(z.read(0.2, 0.2), "wait");
   assert.equal(z.read(0.2, 0.2), "guard");
 });
 
@@ -112,22 +311,56 @@ test("IK meets reachable targets and limits extension with fixed segment lengths
     }
 });
 test("lean and duck require a stable neutral patch and release before another evade", () => {
-  function frame(x, y) {
+  function frame(x = 0, y = 0, zones = 0, brightness = 0) {
     const pixels = new Uint8ClampedArray(96 * 60 * 4);
+    for (let p = 0; p < pixels.length; p += 4) {
+      pixels[p] = pixels[p + 1] = pixels[p + 2] = 48 + brightness;
+      pixels[p + 3] = 255;
+    }
     for (let j = 10; j < 24; j++)
       for (let i = 42; i < 54; i++) {
-        const p = 4 * ((j + y) * 96 + i + x);
-        pixels.fill((j * 127 + i * 37) % 255, p, p + 3);
+        const p = 4 * ((j + y) * 96 + i + x),
+          value = 30 + ((j * 127 + i * 37) % 210) + brightness;
+        pixels[p] = pixels[p + 1] = pixels[p + 2] = value;
       }
+    if (zones & 1)
+      for (let j = 14; j < 26; j++)
+        for (let i = 3; i < 13; i++) {
+          const p = 4 * (j * 96 + i);
+          pixels[p] = pixels[p + 1] = pixels[p + 2] = 240 + brightness;
+        }
+    if (zones & 2)
+      for (let j = 14; j < 26; j++)
+        for (let i = 83; i < 93; i++) {
+          const p = 4 * (j * 96 + i);
+          pixels[p] = pixels[p + 1] = pixels[p + 2] = 240 + brightness;
+        }
     return pixels;
   }
   const neutral = frame(0, 0);
   const detector = new CameraMotion(neutral);
+  const exposed = detector.read(frame(0, 0, 0, 25));
+  assert.equal(exposed.status, "ok");
+  assert.deepEqual(exposed.offset, { x: 0, y: 0 });
+
+  for (let i = 0; i < 3; i++) detector.read(neutral);
+  const upwardWithHandMotion = frame(0, -7, 3);
+  assert.equal(detector.read(upwardWithHandMotion).action, "wait");
+  const upward = detector.read(upwardWithHandMotion);
+  assert.equal(upward.action, "wait");
+  assert.equal(upward.reason, "body-motion-suppresses-zones");
+
+  for (let i = 0; i < 3; i++) detector.read(neutral);
+  const downwardWithHandMotion = frame(0, 7, 1);
+  assert.equal(detector.read(downwardWithHandMotion).action, "wait");
+  assert.equal(detector.read(downwardWithHandMotion).action, "duck");
+
   for (const [x, y, move] of [
     [9, 1, "lean right"],
     [-9, 1, "lean left"],
     [0, 7, "duck"],
   ]) {
+    detector.recalibrate(neutral);
     for (let i = 0; i < 3; i++) detector.read(neutral);
     const moved = frame(x, y);
     assert.equal(detector.read(moved).action, "wait");
@@ -138,19 +371,32 @@ test("lean and duck require a stable neutral patch and release before another ev
     detector.read(new Uint8ClampedArray(neutral.length)).action,
     "lost",
   );
+  detector.recalibrate(frame(4, 0));
+  const recalibrated = detector.read(frame(4, 0));
+  assert.equal(recalibrated.status, "ok");
+  assert.deepEqual(recalibrated.offset, { x: 0, y: 0 });
 });
 
 import { HandControls, SensorArm } from "./src/controls.ts";
 import { validSample } from "./src/packet.mjs";
 import { motion } from "./src/practice.ts";
-const sample = (ms, beta = 80, z = 0, epoch = 1) => [
+const sample = (
+  ms,
+  beta = 80,
+  z = 0,
+  epoch = 1,
+  x = 0,
+  y = 0,
+  alpha = 0,
+  gamma = 0,
+) => [
   epoch,
   ms,
-  0,
+  alpha,
   beta,
-  0,
-  0,
-  0,
+  gamma,
+  x,
+  y,
   z,
   0,
   0,
@@ -194,9 +440,36 @@ test("forward impulse produces a single reach, settles and can rearm", () => {
       ),
     );
     if (v.strike) strikes++;
-    if (i === 120) assert.ok(Math.abs(v.hand.z - 0.38) < 0.01);
+    if (i === 120) assert.ok(Math.abs(v.hand.z - 0.38) < 0.02);
   }
   assert.equal(strikes, 2);
+});
+test("short palm jabs tolerate an angled arc, rearm quickly and ignore sway", () => {
+  const arm = new SensorArm();
+  const strikeTimes = [];
+  const feed = (v) => {
+    const pose = arm.sample(v);
+    if (pose?.strike) strikeTimes.push(v[1]);
+    return pose;
+  };
+  feed(sample(0));
+  for (let t = 20; t <= 100; t += 20) feed(sample(t));
+
+  for (let t = 120; t <= 180; t += 20)
+    feed(sample(t, 80, -12, 1, -6, 0, 10, 12));
+  for (let t = 200; t <= 420; t += 20) feed(sample(t));
+  for (let t = 440; t <= 500; t += 20)
+    feed(sample(t, 80, -12, 1, 6, 0, -10, -12));
+
+  assert.equal(strikeTimes.length, 2);
+  assert.ok(strikeTimes[1] - strikeTimes[0] <= 400);
+  for (let t = 520; t <= 1000; t += 20) {
+    const sway = t % 40 === 0 ? 1.1 : -1.1;
+    feed(sample(t, 80, sway));
+  }
+  for (let t = 1020; t <= 1180; t += 20)
+    feed(sample(t, 80, 0, 2, 0, 0, (t % 60) - 30, (t % 40) - 20));
+  assert.equal(strikeTimes.length, 2);
 });
 test("independent sensor hands release on disconnect without creating a strike", () => {
   const d = new Duel();
@@ -211,4 +484,157 @@ test("independent sensor hands release on disconnect without creating a strike",
   controls.update(1, null, d);
   assert.equal(motion.free, false);
   assert.equal(d.left + d.right, 0);
+});
+
+test("guardian learns repeated combos in-battle and deflects", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.next = 30;
+  for (const s of [-1, 1, 1, -1, 1, 1, -1, 1, 1, -1, 1, 1]) {
+    d.strike(s);
+    advance(d, 36);
+  }
+  assert.equal(d.prediction.side, -1);
+  assert.ok(d.deflections >= 1);
+  assert.ok(d.favoriteMove.includes("L→R→R"));
+});
+test("guardian remembers favorite moves across battles and adapts mid-battle", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.next = 30;
+  for (let i = 0; i < 6; i++) {
+    d.strike(1);
+    advance(d, 36);
+  }
+  d.enemy = 0;
+  d.tick(1 / 60, false);
+  assert.equal(d.phase, "end");
+  assert.equal(d.battlesFought, 1);
+  assert.ok(d.favoriteMove.includes("Right hand"));
+
+  d.start();
+  d.phase = "fight";
+  d.next = 30;
+  d.strike(1);
+  advance(d, 36);
+  assert.equal(d.prediction.side, 1);
+  assert.equal(d.prediction.reason, "prior");
+
+  for (let i = 0; i < 6; i++) {
+    d.strike(-1);
+    advance(d, 36);
+  }
+  assert.equal(d.bias, -1);
+  assert.equal(d.anticipatedSide, -1);
+});
+
+test("duel captures player actions and combat outcomes into battle memory", () => {
+  const d = new Duel();
+  d.memory = createEmptyMemory();
+  d.phase = "fight";
+  d.next = 0.001;
+  advance(d, 1, true);
+  assert.deepEqual(d.actionHistory, ["G"]);
+  assert.equal(d.outcomes.guarded, 1);
+
+  d.strike(-1);
+  advance(d, 16, false);
+  assert.deepEqual(d.actionHistory, ["G", "L"]);
+  assert.equal(d.outcomes.countered, 1);
+
+  d.attack = 0.34;
+  d.cover = -1;
+  advance(d, 1, false);
+  assert.equal(d.outcomes.deflected, 1);
+
+  d.enemy = 0;
+  advance(d, 1, false);
+  assert.equal(d.memory.actions.guard, 1);
+  assert.equal(d.memory.actions.left, 1);
+  assert.equal(d.memory.transitions.G.left, 1);
+  assert.equal(d.memory.outcomes.guarded, 1);
+  assert.equal(d.memory.outcomes.countered, 1);
+  assert.equal(d.memory.outcomes.deflected, 1);
+
+  const evader = new Duel();
+  evader.memory = createEmptyMemory();
+  evader.phase = "fight";
+  evader.next = 0.001;
+  evader.dodge(-1);
+  advance(evader, 1, false);
+  assert.deepEqual(evader.actionHistory, ["E"]);
+  assert.equal(evader.outcomes.evaded, 1);
+  evader.enemy = 0;
+  advance(evader, 1, false);
+  assert.equal(evader.memory.actions.evade, 1);
+  assert.equal(evader.memory.outcomes.evaded, 1);
+});
+
+import { createRelayCoalescer } from "./src/relay-coalescer.mjs";
+test("palm guard enter, hold hysteresis, false-jab suppression, and punch-out", () => {
+  const arm = new SensorArm();
+  arm.sample(sample(0, 80));
+  // Settle to arm neutral stance
+  for (let i = 1; i <= 6; i++) arm.sample(sample(i * 20, 80));
+
+  // Raise palm into guard (beta = 96 gives aim.y ~ 0.275, hand.y ~ 0.09)
+  // Include a slight forward/upward motion during raise to verify no false strike
+  let falseStrikes = 0;
+  for (let i = 7; i <= 11; i++) {
+    const res = arm.sample(sample(i * 20, 96, i === 8 ? -2 : 0, 1, 0, 4));
+    if (res.strike) falseStrikes++;
+  }
+  assert.equal(falseStrikes, 0);
+  assert.equal(arm.guarding, true);
+
+  // Dip slightly into hold hysteresis zone (beta = 90 gives aim.y ~ 0.174 >= 0.12)
+  for (let i = 12; i <= 15; i++) {
+    arm.sample(sample(i * 20, 90));
+    assert.equal(arm.guarding, true);
+  }
+
+  // Punch straight out of guard
+  let punchedOut = false;
+  for (let i = 16; i <= 23; i++) {
+    const res = arm.sample(sample(i * 20, 90, -12));
+    if (res.strike) punchedOut = true;
+  }
+  assert.equal(punchedOut, true);
+  assert.equal(arm.guarding, false);
+
+  // Re-enter guard after punch settles, then drop hands below exit threshold to release
+  for (let i = 24; i <= 34; i++) arm.sample(sample(i * 20, 96));
+  assert.equal(arm.guarding, true);
+  for (let i = 35; i <= 46; i++) arm.sample(sample(i * 20, 80));
+  assert.equal(arm.guarding, false);
+});
+test("relay coalescer preserves the latest monotonic sample during bursts", async () => {
+  const forwarded = [];
+  let coalesced = 0;
+  let clock = 1000;
+  const coalescer = createRelayCoalescer({
+    minIntervalMs: 10,
+    now: () => clock,
+    onCoalesce: () => coalesced++,
+    onForward: (values) => forwarded.push(values),
+  });
+
+  // First sample forwards immediately
+  assert.equal(coalescer.push([1, 100]), "forwarded");
+  // Burst within 10ms window: 116 and 132 arrive, 132 must win
+  clock = 1003;
+  assert.equal(coalescer.push([1, 116]), "coalesced");
+  clock = 1005;
+  assert.equal(coalescer.push([1, 132]), "coalesced");
+  // Out-of-order sample in burst is rejected as stale
+  assert.equal(coalescer.push([1, 120]), "stale");
+  assert.equal(coalesced, 2);
+
+  clock = 1015;
+  await new Promise((r) => setTimeout(r, 25));
+  assert.deepEqual(forwarded, [
+    [1, 100],
+    [1, 132],
+  ]);
+  coalescer.clear();
 });

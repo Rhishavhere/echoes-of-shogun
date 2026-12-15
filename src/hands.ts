@@ -1,6 +1,7 @@
 import * as T from "three";
 export type Hand = { x: number; y: number; z: number; roll: number };
 export type Pair<T> = [T, T];
+export const ARM_SMOOTHING_RATE = 30;
 // Analytic two-link IK in shoulder-local space. The elbow pole points down and out.
 export function solveArm(target: Hand, side: number) {
   const a = 0.337,
@@ -8,8 +9,10 @@ export function solveArm(target: Hand, side: number) {
   const axis = new T.Vector3(target.x, target.y, target.z);
   const length = T.MathUtils.clamp(axis.length(), 0.12, a + b - 0.003);
   axis.normalize();
-  const pole = new T.Vector3(side * 0.62, -1, -0.35);
-  pole.addScaledVector(axis, -pole.dot(axis)).normalize();
+  const pole = new T.Vector3(side * 0.68, -1, -0.32);
+  pole.addScaledVector(axis, -pole.dot(axis));
+  if (pole.lengthSq() < 1e-6) pole.set(side, -1, 0);
+  pole.normalize();
   const along = (length * length + a * a - b * b) / (2 * length);
   const elbow = axis
     .clone()

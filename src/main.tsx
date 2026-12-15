@@ -8,6 +8,7 @@ import { Duel } from "./duel.ts";
 import "./style.css";
 import { Camera } from "./camera";
 import { advancePractice, practice, motion, clearMotion } from "./practice";
+import { motionDebug, motionDebugEnabled } from "./motion-debug";
 const d = new Duel();
 const view = { side: false, inset: true, angle: 0 };
 let audio: AudioContext | undefined,
@@ -85,15 +86,44 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     lastUI = "",
     angle = 0.34,
     bell = false;
+  const timing = motionDebugEnabled
+    ? {
+        started: performance.now(),
+        frames: 0,
+        ticks: 0,
+        maxFrameMs: 0,
+        totalFrameMs: 0,
+        maxTickWorkMs: 0,
+        totalTickWorkMs: 0,
+        cappedFrameMs: 0,
+      }
+    : null;
   renderer.setAnimationLoop((now) => {
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const rawDt = (now - last) / 1000;
+    const dt = Math.min(0.1, rawDt);
     last = now;
+    if (timing) {
+      const frameMs = rawDt * 1000;
+      timing.frames++;
+      timing.totalFrameMs += frameMs;
+      timing.maxFrameMs = Math.max(timing.maxFrameMs, frameMs);
+      timing.cappedFrameMs += Math.max(0, rawDt - dt) * 1000;
+    }
     acc += dt;
     if (d.phase !== "paused") elapsed += dt;
+    const tickStarted = timing ? performance.now() : 0;
+    let ticks = 0;
     while (acc >= 1 / 60) {
       if (motion.practice) advancePractice(1 / 60, blocking || motion.guard);
       d.tick(1 / 60, blocking || motion.guard);
       acc -= 1 / 60;
+      ticks++;
+    }
+    if (timing) {
+      const tickWorkMs = performance.now() - tickStarted;
+      timing.ticks += ticks;
+      timing.totalTickWorkMs += tickWorkMs;
+      timing.maxTickWorkMs = Math.max(timing.maxTickWorkMs, tickWorkMs);
     }
     if (d.sound) {
       if (d.phase === "end") {
@@ -180,6 +210,11 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     sparks.visible =
       d.impact > 0 && d.phase === "fight" && d.notice !== "Evaded";
     if (sparks.visible) {
+      const sparkMat = sparks.material as T.MeshBasicMaterial;
+      if (d.notice === "Deflected") sparkMat.color.setHex(0xffa938);
+      else if (d.notice === "Guarded") sparkMat.color.setHex(0x7dd3fc);
+      else if (d.notice === "Counter") sparkMat.color.setHex(0xffe566);
+      else sparkMat.color.setHex(0xff5a36);
       const p =
         1 -
         d.impact /
@@ -231,7 +266,10 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       d.hp,
       d.enemy,
       motion.free,
-      d.bias,
+      d.anticipatedSide,
+      d.readReason,
+      d.enemyReadReason,
+      d.memoryPersistent,
       d.fade > 0 ? d.notice : "",
       d.next < 0.67,
       d.guard,
@@ -239,6 +277,29 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     if (ui !== lastUI) {
       lastUI = ui;
       update();
+    }
+    if (timing && now - timing.started >= 1000) {
+      const windowMs = now - timing.started;
+      motionDebug("render", {
+        windowMs: Math.round(windowMs),
+        frameHz: Number((timing.frames * 1000 / windowMs).toFixed(1)),
+        averageFrameMs: Number((timing.totalFrameMs / timing.frames).toFixed(2)),
+        maxFrameMs: Number(timing.maxFrameMs.toFixed(2)),
+        simulationTicks: timing.ticks,
+        averageTickWorkMs: Number(
+          (timing.totalTickWorkMs / Math.max(1, timing.ticks)).toFixed(3),
+        ),
+        maxTickWorkMs: Number(timing.maxTickWorkMs.toFixed(3)),
+        cappedFrameTimeMs: Number(timing.cappedFrameMs.toFixed(1)),
+      });
+      timing.started = now;
+      timing.frames = 0;
+      timing.ticks = 0;
+      timing.maxFrameMs = 0;
+      timing.totalFrameMs = 0;
+      timing.maxTickWorkMs = 0;
+      timing.totalTickWorkMs = 0;
+      timing.cappedFrameMs = 0;
     }
   });
 }
@@ -378,6 +439,7 @@ function App() {
         <Camera
           game={menu ? practice : d}
           setup={menu}
+          debug={debug}
           begin={() => {
             setCharacter(false);
             start();
@@ -447,11 +509,16 @@ function App() {
                   : d.guard
                     ? "Guard"
                     : ""}
+            {d.next < 0.67 && d.enemyReadReason !== "alternating" && (
+              <small>Reads your {d.enemyReadReason}</small>
+            )}
           </div>
           <div className="keys">
-            {d.bias !== 0 && (
+            {d.anticipatedSide !== 0 && (
               <p>
-                Guardian anticipates your {d.bias > 0 ? "right" : "left"} strike
+                Guardian anticipates your{" "}
+                {d.anticipatedSide > 0 ? "right" : "left"} strike
+                {d.readReason ? ` (${d.readReason})` : ""}
               </p>
             )}
             {motion.free ? (
@@ -541,6 +608,18 @@ function App() {
                   {d.hits} of {d.left + d.right} strikes landed　·　
                   {d.guards} blocked　·　{d.dodges} evaded
                 </p>
+                {d.battlesFought > 0 && (
+                  <p>
+                    Guardian memory · {d.battlesFought} fights:{" "}
+                    {d.favoriteMove || "No repeated habit yet"}
+                  </p>
+                )}
+                {!d.memoryPersistent && (
+                  <p className="memory-warning">
+                    Cross-fight learning is session-only because browser
+                    storage is unavailable.
+                  </p>
+                )}
                 <p>{d.advice}</p>
               </>
             ) : null}

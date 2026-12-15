@@ -10,72 +10,152 @@ export type Movement =
   | "lean right"
   | "duck"
   | "lost";
+export type TrackingStatus = "ok" | "degraded" | "lost" | "uncalibrated";
 export type Offset = { x: number; y: number };
-export interface MotionProvider {
-  read(frame: Uint8ClampedArray): { action: Movement; offset: Offset };
-  reset(): void;
+export interface CameraReading {
+  action: Movement;
+  offset: Offset;
+  status: TrackingStatus;
+  confidence: number;
+  zones: [number, number];
+  reason: string;
 }
 
-// Match a small patch under the guide against a bounded search window.
-// This estimates image displacement only. No face recognition or depth.
+const PATCH_X = 42,
+  PATCH_Y = 10,
+  PATCH_WIDTH = 12,
+  PATCH_HEIGHT = 14,
+  SEARCH_X = 16,
+  SEARCH_Y = 10,
+  PATCH_MIN_VARIANCE = 18,
+  PATCH_MIN_CORRELATION = 0.2,
+  PATCH_CONFIDENCE_RANGE = 0.55,
+  PATCH_UNIQUENESS_RANGE = 0.18,
+  PATCH_OK_CONFIDENCE = 0.5,
+  PATCH_OK_UNIQUENESS = 0.15,
+  BODY_MOTION_DEADZONE = 3,
+  BODY_LEAN_THRESHOLD = 7,
+  BODY_DUCK_THRESHOLD = 6,
+  BODY_ACTION_FRAMES = 2,
+  BODY_CENTER_FRAMES = 3;
+
+function luminance(frame: Uint8ClampedArray, index: number) {
+  return (
+    (54 * frame[index] + 183 * frame[index + 1] + 19 * frame[index + 2]) / 256
+  );
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value));
+}
+
+interface PatchMatch {
+  offset: Offset | null;
+  status: TrackingStatus;
+  confidence: number;
+  reason: string;
+}
+
 export class PatchTracker {
-  private sample = new Uint8Array(12 * 14 * 3);
-  private errors = new Float32Array(33 * 18);
+  private sample = new Float32Array(PATCH_WIDTH * PATCH_HEIGHT);
+  private scores = new Float32Array((SEARCH_X * 2 + 1) * (SEARCH_Y * 2 + 1));
+  private sampleEnergy = 0;
   readonly textured: boolean;
+
   constructor(frame: Uint8ClampedArray) {
-    let sum = 0,
-      squared = 0,
-      k = 0;
-    for (let y = 10; y < 24; y++)
-      for (let x = 42; x < 54; x++) {
-        const i = (y * width + x) * 4;
-        const value = (frame[i] + 2 * frame[i + 1] + frame[i + 2]) / 4;
-        sum += value;
-        squared += value * value;
-        for (let c = 0; c < 3; c++) this.sample[k++] = frame[i + c];
+    let mean = 0,
+      index = 0;
+    for (let y = PATCH_Y; y < PATCH_Y + PATCH_HEIGHT; y++)
+      for (let x = PATCH_X; x < PATCH_X + PATCH_WIDTH; x++)
+        mean += luminance(frame, (y * width + x) * 4);
+    mean /= this.sample.length;
+
+    let variance = 0;
+    for (let y = PATCH_Y; y < PATCH_Y + PATCH_HEIGHT; y++)
+      for (let x = PATCH_X; x < PATCH_X + PATCH_WIDTH; x++) {
+        const value = luminance(frame, (y * width + x) * 4) - mean;
+        this.sample[index++] = value;
+        variance += value * value;
       }
-    this.textured = squared / 168 - (sum / 168) ** 2 > 100;
+    this.sampleEnergy = variance;
+    this.textured = variance / this.sample.length >= PATCH_MIN_VARIANCE;
   }
-  locate(frame: Uint8ClampedArray): Offset | null {
-    if (!this.textured) return null;
-    let best = Infinity,
+
+  locate(frame: Uint8ClampedArray): PatchMatch {
+    if (!this.textured)
+      return {
+        offset: null,
+        status: "lost",
+        confidence: 0,
+        reason: "patch-low-texture",
+      };
+
+    let best = -1,
       bx = 0,
       by = 0,
-      k = 0;
-    for (let y = -6; y <= 11; y++)
-      for (let x = -16; x <= 16; x++) {
-        let err = 0,
-          j = 0;
-        for (let row = 10; row < 24; row++) {
-          let i = ((row + y) * width + 42 + x) * 4;
-          for (let col = 0; col < 12; col++, i += 4) {
-            for (let c = 0; c < 3; c++)
-              err += Math.abs(frame[i + c] - this.sample[j++]);
+      index = 0;
+    for (let y = -SEARCH_Y; y <= SEARCH_Y; y++)
+      for (let x = -SEARCH_X; x <= SEARCH_X; x++) {
+        let sum = 0,
+          squared = 0,
+          cross = 0,
+          sampleIndex = 0;
+        for (let row = PATCH_Y; row < PATCH_Y + PATCH_HEIGHT; row++) {
+          let pixel = ((row + y) * width + PATCH_X + x) * 4;
+          for (let col = 0; col < PATCH_WIDTH; col++, pixel += 4) {
+            const value = luminance(frame, pixel);
+            sum += value;
+            squared += value * value;
+            cross += value * this.sample[sampleIndex++];
           }
         }
-        const score = err / this.sample.length;
-        this.errors[k++] = score;
-        if (score < best) {
-          best = score;
+        const count = this.sample.length,
+          energy = Math.max(0, squared - (sum * sum) / count),
+          correlation =
+            energy > 0 ? cross / Math.sqrt(this.sampleEnergy * energy) : -1;
+        this.scores[index++] = correlation;
+        if (correlation > best) {
+          best = correlation;
           bx = x;
           by = y;
         }
       }
-    if (best > 36) return null;
-    k = 0;
-    for (let y = -6; y <= 11; y++)
-      for (let x = -16; x <= 16; x++) {
-        if (
-          this.errors[k++] < best + 2.5 &&
-          (Math.abs(x - bx) > 4 || Math.abs(y - by) > 4)
-        )
-          return null;
+
+    let distant = -1;
+    index = 0;
+    for (let y = -SEARCH_Y; y <= SEARCH_Y; y++)
+      for (let x = -SEARCH_X; x <= SEARCH_X; x++) {
+        const score = this.scores[index++];
+        if (Math.abs(x - bx) > 4 || Math.abs(y - by) > 4)
+          distant = Math.max(distant, score);
       }
-    return { x: bx, y: by };
+
+    if (best < PATCH_MIN_CORRELATION)
+      return {
+        offset: null,
+        status: "lost",
+        confidence: 0,
+        reason: "patch-no-match",
+      };
+
+    const uniqueness = clamp((best - distant) / PATCH_UNIQUENESS_RANGE, 0, 1),
+      confidence =
+        clamp((best - PATCH_MIN_CORRELATION) / PATCH_CONFIDENCE_RANGE, 0, 1) *
+        (0.55 + 0.45 * uniqueness),
+      status =
+        confidence >= PATCH_OK_CONFIDENCE && uniqueness >= PATCH_OK_UNIQUENESS
+          ? "ok"
+          : "degraded";
+    return {
+      offset: { x: bx, y: by },
+      status,
+      confidence,
+      reason: status === "ok" ? "patch-match" : "patch-ambiguous",
+    };
   }
 }
 
-export class CameraMotion implements MotionProvider {
+export class CameraMotion {
   private zones = new Zones();
   private patch: PatchTracker;
   private neutral: Uint8ClampedArray;
@@ -84,11 +164,13 @@ export class CameraMotion implements MotionProvider {
   private center = 0;
   private candidate: Movement = "wait";
   private frames = 0;
+
   constructor(neutral: Uint8ClampedArray, body = true) {
-    this.neutral = neutral;
-    this.patch = new PatchTracker(neutral);
+    this.neutral = new Uint8ClampedArray(neutral);
+    this.patch = new PatchTracker(this.neutral);
     this.body = body;
   }
+
   reset() {
     this.zones = new Zones();
     this.armed = false;
@@ -96,24 +178,61 @@ export class CameraMotion implements MotionProvider {
     this.frames = 0;
     this.candidate = "wait";
   }
-  read(frame: Uint8ClampedArray): { action: Movement; offset: Offset } {
-    const offset = this.body ? this.patch.locate(frame) : { x: 0, y: 0 };
-    if (!offset) {
+
+  recalibrate(frame: Uint8ClampedArray, body = this.body) {
+    this.neutral = new Uint8ClampedArray(frame);
+    this.patch = new PatchTracker(this.neutral);
+    this.body = body;
+    this.reset();
+  }
+
+  read(frame: Uint8ClampedArray): CameraReading {
+    const match = this.body
+        ? this.patch.locate(frame)
+        : {
+            offset: { x: 0, y: 0 },
+            status: "ok" as const,
+            confidence: 1,
+            reason: "head-tracking-disabled",
+          },
+      offset = match.offset ?? { x: 0, y: 0 },
+      [left, right] = difference(frame, this.neutral);
+    if (!match.offset) {
       this.reset();
-      return { action: "lost", offset: { x: 0, y: 0 } };
+      return {
+        action: "lost",
+        offset,
+        status: "lost",
+        confidence: match.confidence,
+        zones: [left, right],
+        reason: match.reason,
+      };
     }
+    if (match.status === "degraded") {
+      this.reset();
+      return {
+        action: "wait",
+        offset,
+        status: "degraded",
+        confidence: match.confidence,
+        zones: [left, right],
+        reason: match.reason,
+      };
+    }
+
     const { x, y } = offset;
-    const [l, r] = difference(frame, this.neutral);
-    // Exclude hand triggers during body shifts and while returning to center.
-    if (Math.abs(x) > 3 || y > 3) {
+    if (
+      this.body &&
+      (Math.abs(x) > BODY_MOTION_DEADZONE || Math.abs(y) > BODY_MOTION_DEADZONE)
+    ) {
       this.center = 0;
       this.zones = new Zones();
       const candidate =
-        y >= 6
+        y >= BODY_DUCK_THRESHOLD
           ? "duck"
-          : x <= -7
+          : x <= -BODY_LEAN_THRESHOLD
             ? "lean left"
-            : x >= 7
+            : x >= BODY_LEAN_THRESHOLD
               ? "lean right"
               : "wait";
       if (candidate !== this.candidate) {
@@ -121,18 +240,83 @@ export class CameraMotion implements MotionProvider {
         this.candidate = candidate;
       }
       this.frames++;
-      if (candidate !== "wait" && this.armed && this.frames >= 2) {
+      if (
+        candidate !== "wait" &&
+        this.armed &&
+        this.frames >= BODY_ACTION_FRAMES
+      ) {
         this.armed = false;
-        return { action: candidate, offset };
+        return {
+          action: candidate,
+          offset,
+          status: "ok",
+          confidence: match.confidence,
+          zones: [left, right],
+          reason:
+            candidate === "duck"
+              ? "downward-movement"
+              : candidate === "lean left"
+                ? "leftward-movement"
+                : "rightward-movement",
+        };
       }
-      return { action: "wait", offset };
+      return {
+        action: "wait",
+        offset,
+        status: "ok",
+        confidence: match.confidence,
+        zones: [left, right],
+        reason: "body-motion-suppresses-zones",
+      };
     }
+
     this.frames = 0;
-    const action = this.zones.read(l, r);
-    this.center = action === "ready" ? this.center + 1 : 0;
-    if (this.center >= 3) this.armed = true;
-    if (action === "guard" || action === "left" || action === "right")
+    this.candidate = "wait";
+    if (this.body) this.center = Math.min(BODY_CENTER_FRAMES, this.center + 1);
+    const action = this.zones.read(left, right);
+    if (this.body && action === "ready" && this.center >= BODY_CENTER_FRAMES)
+      this.armed = true;
+    if (
+      action === "guard" &&
+      (!this.body || this.center >= BODY_CENTER_FRAMES)
+    ) {
+      if (this.body) this.armed = false;
+      return {
+        action,
+        offset,
+        status: "ok",
+        confidence: match.confidence,
+        zones: [left, right],
+        reason: "both-zones-guard",
+      };
+    }
+    if (this.body && this.center < BODY_CENTER_FRAMES)
+      return {
+        action: "wait",
+        offset,
+        status: "ok",
+        confidence: match.confidence,
+        zones: [left, right],
+        reason: "recenter-stabilizing",
+      };
+    if (action === "left" || action === "right") {
       this.armed = false;
-    return { action, offset };
+      return {
+        action,
+        offset,
+        status: "ok",
+        confidence: match.confidence,
+        zones: [left, right],
+        reason: action === "left" ? "left-zone-strike" : "right-zone-strike",
+      };
+    }
+    return {
+      action,
+      offset,
+      status: match.status,
+      confidence: match.confidence,
+      zones: [left, right],
+      reason: action === "ready" ? "neutral-ready" : "zones-below-threshold",
+    };
   }
 }

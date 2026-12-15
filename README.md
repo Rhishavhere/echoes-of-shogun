@@ -16,7 +16,13 @@ Choose **Character** and select **Left**, **Right** or **Both**. A single phone 
 
 The phone sends calibrated-session IDs, timestamps, orientation, acceleration and rotation rate. The PC estimates a bounded wrist target and solves the elbow position. Pure translation gradually decays toward neutral to limit inertial drift. Orientation-only input cannot register acceleration-based reaches. The phone cannot provide sustained absolute hand positions. Full body pose tracking with an open model remains future work.
 
-**Enable camera** opens a separate webcam test using changes in two hand zones. To test leaning and ducking, fit your face in the oval, enable tracking and calibrate.
+Palm jabs use a 180 ms forward-impulse window rather than requiring reach and velocity to peak on the same sample. The detector accepts a 50° forward cone, requires 0.62 scene-units/s forward speed and 0.035 units of forward travel, and rearms after 80 ms of low-motion return. These tunings are in `SENSOR_TUNING` in `src/controls.ts`. Arm target easing uses a 30/s response rate; combat strikes are buffered for up to 120 ms while an attack, evade or hit recovery finishes. The phone polls every 16 ms and skips sending when more than 256 bytes are buffered; the relay still caps forwarding at one sample per 10 ms. Two-link arm IK is unchanged.
+
+When a phone lacks linear acceleration, the controller estimates gravity from `accelerationIncludingGravity` only while its orientation is fresh and predicted rotation since that orientation is at most 8°. Otherwise it omits that acceleration sample rather than risk turning rapid palm rotation into a false punch.
+
+For opt-in phone/relay/game timing diagnostics, set `MOTION_DEBUG=1` in the shell before running `npm run phones` (in PowerShell: `$env:MOTION_DEBUG = "1"`). Build as usual, then start the relay in that same shell; its QR codes enable phone diagnostics, and its game page enables game diagnostics. The relay prints per-hand forwarding, interval, validation and rate-cap summaries every five seconds. The phone browser console prints sensor age, send interval, fallback and skip counts about once a second; the PC browser console prints `[motion:punch]`, `[motion:rearm]`, `[motion:guard]`, `[motion:buffer]`, `[motion:game-input]` and `[motion:render]` events/metrics. Use the phone's remote browser inspector to read its console. Phone and PC monotonic timestamps have different clock origins, so compare their intervals, not their absolute timestamp values; relay handling duration is measured on the PC.
+
+**Enable camera** opens a separate webcam test using changes in two hand zones. Zone comparisons normalize global brightness and contrast shifts against the neutral frame. To test leaning and ducking, fit your face in the oval, enable tracking and calibrate. The head patch reports `ok`, `degraded`, `lost` or `uncalibrated`; recenter or use **Recalibrate now** during a live practice/duel to take a fresh neutral frame. If several cameras are connected, choose the input from **Camera input**. Camera permission, missing-device, busy-device and preview-playback errors have separate guidance.
 
 ## Camera controls
 
@@ -27,18 +33,24 @@ Press Esc during combat, select **Third person** or **Side view (2D)**, then Res
 ## Demo sequence
 
 1. Begin Duel. Tap K three times, letting the arm return between strikes. Watch for the guardian's prediction. Try K again to show a deflection when the guardian is ready.
-2. Change to J. Hold Space during Incoming. Strike immediately after a block for a counter. A and D evade. The opponent reads the last five attempts and drops its preference as you vary your attacks.
-3. Finish the duel. Review measured outcomes with the Sensei. Rematch clears the profile. Esc pauses and F3 toggles frame rate.
-4. For an optional webcam demo, choose Camera Zones from the menu. Allow camera access, stand centered in even light, leave both boxes empty, and calibrate. Check recognition before starting. Enter one box to strike or both to guard. Clear both boxes between moves.
+2. Change to J. Hold Space during Incoming. Strike immediately after a block for a counter. A and D evade. The guardian reads executed strikes and successful defenses, then shifts its predictions as you vary your actions.
+3. Finish the duel. Review the guardian's cross-fight summary with the Sensei. Rematches retain decayed learning rather than clearing it. Esc pauses and F3 toggles diagnostics.
 
-Camera pixels are processed locally. The camera stays on through pause, and stops on exit, round end or Camera Off. Moving backgrounds, auto exposure and clothing similar to the backdrop can cause errors. Camera Zones uses differences from a neutral frame.
+## Guardian learning
+
+The guardian keeps a bounded live sequence of left/right strikes, successful guards and successful evades. It learns 1-, 2- and 3-action transitions during a fight, blends them with browser-local memory, and uses prior read accuracy to adjust prediction confidence. A sufficiently confident read may deflect a matching strike when cover timing permits; observed guard and evade habits also influence the next attack flank and tempo. Combat outcomes (hit, guarded, deflected, countered, evaded and taken) are committed at the end of a battle, then numeric evidence decays by 0.78 at the next battle while lifetime battle/win/loss totals remain.
+
+Learning is kept in `localStorage` under `echoes-of-shogun:guardian-memory:v1`. If browser storage is missing or restricted, the duel continues with session-only learning and the review screen says cross-fight memory is unavailable. Prediction and tempo weights/thresholds are grouped in `LEARNING_TUNING` in `src/ai-memory.ts`. During the fight, the anticipated hand includes its read type and confidence; an incoming attack may also briefly show the learned evade flank. F3 displays frame diagnostics, while `MOTION_DEBUG=1` enables the console diagnostics.
+4. For an optional webcam demo, choose Camera Zones from the menu. Allow camera access, stand centered in even light, leave both boxes empty, and calibrate. Check recognition before starting. Enter one box to strike or both to guard. Clear both boxes between moves. During play, hold still with the boxes clear and choose **Recalibrate now** if tracking is lost or the camera exposure/position changes.
+
+Camera pixels are processed locally. The camera stays on through pause, and stops on exit, round end or Camera Off. Its fixed preview and sampled image use the same center crop to preserve framing. The optional camera diagnostic readout is enabled by F3 or `MOTION_DEBUG=1`; it reports frame interval, patch confidence/status, hand-zone activity and the reason for the last detection/suppression. F3 also retains the game frame-rate overlay. Moving backgrounds, abrupt shadows and clothing similar to the backdrop can still cause errors; recalibrate in steady light with hands clear of both zones.
 
 ## Development
 
 Use Node 22.14 and npm. On a fresh checkout run `npm install` with network access. In Windows PowerShell use `npm.cmd` if script execution is restricted.
 
 - `npm run dev` starts the local Vite server. Open the printed localhost URL.
-- `npm test` runs deterministic combat and camera input tests.
+- `npm test` runs deterministic combat, camera exposure-normalization, head-movement and zone-input tests.
 - `npm run lint` checks Prettier formatting.
 - `npm run build` runs TypeScript checks, builds the browser app and creates the standalone file.
 - `npm start` rebuilds and launches Electron. The launcher prefers the local .runtime/electron.exe if present. Electron launch could not be verified in the restricted development environment. Use the standalone file for the demo.

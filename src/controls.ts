@@ -3,7 +3,43 @@ import { validSample } from "./packet.mjs";
 import type { Hand } from "./hands";
 import type { Duel } from "./duel";
 import { motion } from "./practice.ts";
+import { motionDebug, motionDebugEnabled } from "./motion-debug.ts";
 const rad = Math.PI / 180;
+export const SENSOR_TUNING = {
+  accelerationDeadzone: 0.34,
+  accelerationLimit: 22,
+  accelerationGain: 2.6,
+  spring: 14,
+  velocityDamping: 4.8,
+  velocityLimit: 4.2,
+  displacementLimit: 0.5,
+  punchWindowMs: 180,
+  punchMinForwardSpeed: 0.62,
+  punchMinForwardTravel: 0.035,
+  punchConeDegrees: 50,
+  punchLateralAllowance: 0.18,
+  rearmHoldSeconds: 0.08,
+  rearmMaxAcceleration: 2.8,
+  rearmMaxRotation: 3.2,
+  rearmMaxForwardSpeed: 0.4,
+  rearmMaxZ: 0.65,
+  guardHeight: 0.06,
+  guardExitHeight: 0.01,
+  guardEnterPitchY: 0.24,
+  guardExitPitchY: 0.12,
+  guardRaiseSeconds: 0.06,
+  guardReleaseSeconds: 0.09,
+  guardUpwardSuppressSpeed: 0.35,
+  guardPunchExitSpeed: 0.52,
+} as const;
+
+type PunchPoint = {
+  time: number;
+  speed: number;
+  travel: number;
+  lateral: number;
+};
+
 export class SensorArm {
   private neutral = new Quaternion();
   private epoch = 0;
@@ -12,13 +48,16 @@ export class SensorArm {
   private velocity = new Vector3();
   private armed = false;
   private raised = 0;
+  private lowered = 0;
   private rest = 0;
+  private punchWindow: PunchPoint[] = [];
   guarding = false;
   reset() {
     this.velocity.setScalar(0);
     this.displacement.setScalar(0);
-    this.raised = this.rest = 0;
+    this.raised = this.lowered = this.rest = 0;
     this.guarding = this.armed = false;
+    this.punchWindow = [];
   }
   sample(v: number[]) {
     if (!validSample(v) || v[1] <= this.time) return null;
@@ -38,14 +77,20 @@ export class SensorArm {
     q.premultiply(this.neutral);
     // Rotate phone acceleration into the calibrated frame, then limit drift
     // with a damped spring instead of unbounded double integration.
-    const accel = new Vector3(ax, ay, az).applyQuaternion(q).clampLength(0, 22);
-    if (accel.length() < 0.34) accel.setScalar(0);
+    const accel = new Vector3(ax, ay, az)
+      .applyQuaternion(q)
+      .clampLength(0, SENSOR_TUNING.accelerationLimit);
+    if (accel.length() < SENSOR_TUNING.accelerationDeadzone) accel.setScalar(0);
     if (!gap) {
       this.velocity
-        .addScaledVector(accel, dt * 2.1)
-        .addScaledVector(this.displacement, -20 * dt);
-      this.velocity.multiplyScalar(Math.exp(-5.8 * dt)).clampLength(0, 3.6);
-      this.displacement.addScaledVector(this.velocity, dt).clampLength(0, 0.5);
+        .addScaledVector(accel, dt * SENSOR_TUNING.accelerationGain)
+        .addScaledVector(this.displacement, -SENSOR_TUNING.spring * dt);
+      this.velocity
+        .multiplyScalar(Math.exp(-SENSOR_TUNING.velocityDamping * dt))
+        .clampLength(0, SENSOR_TUNING.velocityLimit);
+      this.displacement
+        .addScaledVector(this.velocity, dt)
+        .clampLength(0, SENSOR_TUNING.displacementLimit);
     }
     // Short angular prediction to compensate a fraction of the sampling latency.
     const omega = new Vector3(rx, ry, rz).multiplyScalar(rad).clampLength(0, 9);
@@ -64,14 +109,159 @@ export class SensorArm {
       z: MathUtils.clamp(-aim.z * 0.38 - p.z, 0.11, 0.73),
       roll: MathUtils.clamp(roll, -1.45, 1.45),
     };
-    this.raised = hand.y > 0.15 ? this.raised + dt : 0;
-    this.guarding = this.raised > 0.115;
-    this.rest =
-      hand.z < 0.45 && accel.length() < 2 && speed < 2 ? this.rest + dt : 0;
-    if (this.rest > 0.14) this.armed = true;
+    const wasGuarding = this.guarding;
+    const forwardSpeed = -this.velocity.z;
+    const forwardTravel = -this.displacement.z;
+    const lateralSpeed = Math.hypot(this.velocity.x, this.velocity.y);
+    const coneSlope = Math.tan((SENSOR_TUNING.punchConeDegrees * Math.PI) / 180);
+    const withinPunchCone =
+      forwardSpeed > 0 &&
+      lateralSpeed <=
+        forwardSpeed * coneSlope + SENSOR_TUNING.punchLateralAllowance;
+    const punchingOutOfGuard =
+      this.armed &&
+      withinPunchCone &&
+      forwardSpeed >= SENSOR_TUNING.guardPunchExitSpeed &&
+      this.velocity.y <= forwardSpeed * 0.85;
+
+    const inEnterGuardPose =
+      hand.y >= SENSOR_TUNING.guardHeight ||
+      aim.y >= SENSOR_TUNING.guardEnterPitchY;
+    const activelyLowering =
+      aim.y < SENSOR_TUNING.guardExitPitchY && this.velocity.y <= -0.15;
+    const inHoldGuardPose =
+      !activelyLowering &&
+      (hand.y >= SENSOR_TUNING.guardExitHeight ||
+        aim.y >= SENSOR_TUNING.guardExitPitchY);
+
+    const punchingForward =
+      punchingOutOfGuard ||
+      (!this.armed &&
+        forwardSpeed >= SENSOR_TUNING.guardPunchExitSpeed &&
+        -accel.z > 1.0);
+
+    let guardExitReason = "";
+    if (punchingOutOfGuard && this.guarding) {
+      this.guarding = false;
+      this.raised = 0;
+      this.lowered = 0;
+      guardExitReason = "punch-exit";
+    } else if (!this.guarding) {
+      this.lowered = 0;
+      this.raised =
+        inEnterGuardPose && !punchingForward
+          ? this.raised + dt
+          : Math.max(0, this.raised - dt * 2);
+      if (this.raised >= SENSOR_TUNING.guardRaiseSeconds) {
+        this.guarding = true;
+      }
+    } else {
+      if (inHoldGuardPose) {
+        this.lowered = 0;
+      } else {
+        this.lowered += dt;
+        if (this.lowered >= SENSOR_TUNING.guardReleaseSeconds) {
+          this.guarding = false;
+          this.raised = 0;
+          this.lowered = 0;
+          guardExitReason = "hands-lowered";
+        }
+      }
+    }
+
+    const resting =
+      hand.z < SENSOR_TUNING.rearmMaxZ &&
+      accel.length() < SENSOR_TUNING.rearmMaxAcceleration &&
+      speed < SENSOR_TUNING.rearmMaxRotation &&
+      Math.abs(forwardSpeed) < SENSOR_TUNING.rearmMaxForwardSpeed;
+    this.rest = resting ? this.rest + dt : 0;
+    let rearmed = false;
+    if (!this.armed && this.rest >= SENSOR_TUNING.rearmHoldSeconds) {
+      this.armed = true;
+      rearmed = true;
+    }
+    const raisingIntoGuard =
+      !this.guarding &&
+      !punchingOutOfGuard &&
+      this.velocity.y >= SENSOR_TUNING.guardUpwardSuppressSpeed &&
+      this.velocity.y > forwardSpeed * 0.6 &&
+      inEnterGuardPose;
+    if (!this.armed || this.guarding || raisingIntoGuard) {
+      if (!punchingOutOfGuard) this.punchWindow = [];
+    }
+    if (this.armed && !this.guarding && !raisingIntoGuard) {
+      this.punchWindow.push({
+        time: t,
+        speed: withinPunchCone ? forwardSpeed : 0,
+        travel: forwardTravel,
+        lateral: lateralSpeed,
+      });
+      while (
+        this.punchWindow.length &&
+        t - this.punchWindow[0].time > SENSOR_TUNING.punchWindowMs
+      )
+        this.punchWindow.shift();
+    }
+
+    let peak: PunchPoint | undefined;
+    for (const point of this.punchWindow)
+      if (point.speed > (peak?.speed ?? 0)) peak = point;
+    const travelConfirmed =
+      !!peak &&
+      this.punchWindow.some(
+        (point) =>
+          point.time >= peak!.time &&
+          point.travel >= SENSOR_TUNING.punchMinForwardTravel,
+      );
+
     const strike =
-      this.armed && !this.guarding && hand.z > 0.53 && this.velocity.z < -0.55;
-    if (strike) this.armed = false;
+      this.armed &&
+      !this.guarding &&
+      !!peak &&
+      peak.speed >= SENSOR_TUNING.punchMinForwardSpeed &&
+      travelConfirmed;
+    if (strike) {
+      this.armed = false;
+      this.punchWindow = [];
+    }
+    if (motionDebugEnabled && rearmed)
+      motionDebug("rearm", {
+        time: t,
+        reason: "neutral-hold",
+        holdMs: Math.round(this.rest * 1000),
+        acceleration: Number(accel.length().toFixed(2)),
+        rotation: Number(speed.toFixed(2)),
+      });
+    if (motionDebugEnabled && this.guarding && !wasGuarding)
+      motionDebug("guard", {
+        time: t,
+        state: "enter",
+        reason:
+          hand.y >= SENSOR_TUNING.guardHeight
+            ? "raised-palm-height"
+            : "defensive-palm-pitch",
+        holdMs: Math.round(this.raised * 1000),
+        height: Number(hand.y.toFixed(3)),
+        aimY: Number(aim.y.toFixed(3)),
+      });
+    if (motionDebugEnabled && !this.guarding && wasGuarding)
+      motionDebug("guard", {
+        time: t,
+        state: "exit",
+        reason: guardExitReason || "released",
+        height: Number(hand.y.toFixed(3)),
+        aimY: Number(aim.y.toFixed(3)),
+        forwardSpeed: Number(forwardSpeed.toFixed(2)),
+      });
+    if (motionDebugEnabled && strike)
+      motionDebug("punch", {
+        time: t,
+        reason: "forward-impulse-and-travel",
+        peakForwardSpeed: Number(peak!.speed.toFixed(2)),
+        forwardTravel: Number(forwardTravel.toFixed(3)),
+        lateralSpeed: Number(peak!.lateral.toFixed(2)),
+        windowMs: SENSOR_TUNING.punchWindowMs,
+      });
     return { hand, strike };
   }
 }
@@ -86,7 +276,15 @@ export class HandControls {
       const pose = arm.sample(values);
       if (!pose) return;
       motion.hands[i] = pose.hand;
-      if (pose.strike) actor.strike(i === 0 ? -1 : 1);
+      if (pose.strike) {
+        if (motionDebugEnabled)
+          motionDebug("combat-input", {
+            hand: i === 0 ? "left" : "right",
+            time: values[1],
+            action: "strike",
+          });
+        actor.strike(i === 0 ? -1 : 1);
+      }
     }
     motion.free = motion.hands.some(Boolean);
     motion.guard = this.arms.some((arm) => arm.guarding);
