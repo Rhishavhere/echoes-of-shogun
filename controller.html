@@ -46,6 +46,35 @@
     button:disabled {
       opacity: 0.45;
     }
+    .feedback {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 44px;
+      gap: 10px;
+      padding: 0 8px;
+      font-size: 14px;
+      color: #f2d7a4;
+    }
+    .feedback label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      cursor: pointer;
+    }
+    .feedback input {
+      width: 19px;
+      height: 19px;
+      accent-color: #bf4432;
+    }
+    #cue {
+      color: #a9dcd4;
+      font-weight: 600;
+    }
+    #cue[data-impact] {
+      color: #ffc388;
+    }
     output {
       font: 14px monospace;
       color: #a9dcd4;
@@ -61,6 +90,13 @@
     </p>
     <button disabled>Enable motion</button>
     <output></output>
+    <div class="feedback">
+      <label
+        ><input id="haptics" type="checkbox" checked />
+        <span id="preference">Haptics</span></label
+      >
+      <span id="cue"></span>
+    </div>
     <div id="pad"><i></i>WALK</div>
     <style>
       #pad {
@@ -172,11 +208,80 @@
             maxMotionAge: 0,
           }
         : null;
+    const haptics = document.querySelector("#haptics"),
+      cue = document.querySelector("#cue");
+    const preference = "shogun.haptics." + location.pathname;
+    const patterns = new Map([
+      ["Swing", 14],
+      ["Strike", 38],
+      ["Counter", [22, 36, 56]],
+      ["Deflected", [14, 30, 14]],
+      ["Raise", 11],
+      ["Guarded", 28],
+      ["Perfect guard", [18, 32, 18, 32, 18]],
+      ["Dodge", 12],
+      ["Evaded", [12, 40, 12]],
+      ["Clipped", 48],
+      ["Hit", 85],
+    ]);
+    let clearCue,
+      lockedUntil = 0;
+    const supported = typeof navigator.vibrate === "function";
+    if (!supported) {
+      haptics.disabled = true;
+      haptics.checked = false;
+      document.querySelector("#preference").textContent = "Haptics unavailable";
+    } else {
+      try {
+        haptics.checked = localStorage.getItem(preference) !== "off";
+      } catch {}
+    }
+    function buzz(pattern) {
+      if (!supported) return;
+      try {
+        navigator.vibrate(pattern);
+      } catch {
+        /* Feedback must never interrupt motion. */
+      }
+    }
+    function clearFeedback() {
+      clearTimeout(clearCue);
+      cue.textContent = "";
+      lockedUntil = 0;
+      if (haptics.checked) buzz(0);
+    }
+    haptics.onchange = () => {
+      try {
+        localStorage.setItem(preference, haptics.checked ? "on" : "off");
+      } catch {}
+      buzz(haptics.checked ? 24 : 0);
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) clearFeedback();
+    });
+    function feedback(action) {
+      const pattern = patterns.get(action);
+      if (!pattern || calibrating || document.hidden) return;
+      const light =
+        action === "Raise" || action === "Swing" || action === "Dodge";
+      // A new gesture must not cut off a just-confirmed impact.
+      if (light && performance.now() < lockedUntil) return;
+      if (!light) lockedUntil = performance.now() + 140;
+      cue.textContent = action === "Hit" ? "Damage taken" : action;
+      cue.toggleAttribute(
+        "data-impact",
+        action === "Hit" || action === "Clipped",
+      );
+      clearTimeout(clearCue);
+      clearCue = setTimeout(() => (cue.textContent = ""), 650);
+      if (haptics.checked) buzz(pattern);
+    }
     ws.onopen = () => {
       state.textContent = "Linked";
       button.disabled = false;
     };
     ws.onclose = () => {
+      clearFeedback();
       enabled = false;
       button.disabled = true;
       state.textContent = "Disconnected";
@@ -185,6 +290,7 @@
     };
     const round = (n) => Math.round(n * 1000) / 1000;
     function calibrate() {
+      clearFeedback();
       calibrating = true;
       still = 0;
       epochStart = performance.now();
@@ -195,7 +301,7 @@
     ws.onmessage = ({ data }) => {
       if (!enabled) return;
       if (data === "center") calibrate();
-      if (data === "hit" && !calibrating) navigator.vibrate?.(34);
+      else feedback(data);
     };
     button.onclick = async () => {
       if (enabled) {

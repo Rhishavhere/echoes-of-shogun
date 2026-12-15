@@ -1146,3 +1146,69 @@ test("adaptive simulation learns, blocks and restarts without a battle save", ()
   assert.deepEqual(sim.hp, [100, 100]);
   assert.equal(sim.turn, 0);
 });
+
+test("phone feedback follows accepted swings, contact and blocks across a restart", () => {
+  const d = new Duel(),
+    seen = [];
+  d.onFeedback = (cue, side) => seen.push([cue, side]);
+  d.start();
+  d.strike(-1);
+  assert.deepEqual(seen, []);
+  advance(d, 91, false);
+  d.next = 2;
+  d.strike(1);
+  advance(d, 18, false);
+  assert.deepEqual(seen, [
+    ["Swing", 1],
+    ["Strike", 1],
+  ]);
+  advance(d, 24, false);
+  d.next = 0.09;
+  advance(d, 9, true);
+  d.strike(-1);
+  advance(d, 17, false);
+  assert.deepEqual(
+    seen.slice(2).map(([cue]) => cue),
+    ["Raise", "Perfect guard", "Swing", "Counter"],
+  );
+  assert.equal(seen.at(-1)[1], -1);
+});
+test("haptics select the striking or guarding phone, and both hands on damage", () => {
+  const controls = new HandControls(),
+    sent = [];
+  const { command, guard, selection } = motion;
+  try {
+    motion.command = (cue) => sent.push(cue);
+    motion.selection = 2;
+    controls.feedback("Swing", -1);
+    controls.feedback("Counter", 1);
+    motion.guard = true;
+    controls.arms[0].guarding = true;
+    controls.feedback("Perfect guard", 1);
+    controls.feedback("Hit", 1);
+    motion.selection = 1;
+    controls.feedback("Evaded", -1);
+    assert.deepEqual(sent, [
+      "Swing0",
+      "Counter1",
+      "Perfect guard0",
+      "Hit0",
+      "Hit1",
+      "Evaded1",
+    ]);
+  } finally {
+    Object.assign(motion, { command, guard, selection });
+  }
+});
+test("a held guard gives a single raise pulse and feedback distinguishes a deflection", () => {
+  const d = new Duel(),
+    seen = [];
+  d.phase = "fight";
+  d.next = 0.45;
+  d.onFeedback = (cue) => seen.push(cue);
+  advance(d, 32, true);
+  d.strike(1);
+  d.cover = 1;
+  advance(d, 18, false);
+  assert.deepEqual(seen, ["Raise", "Guarded", "Swing", "Deflected"]);
+});

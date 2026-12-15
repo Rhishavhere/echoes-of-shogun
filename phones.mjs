@@ -150,13 +150,18 @@ pc.on("upgrade", (req, socket, head) => {
     ws.on("message", (data, binary) => {
       if (binary || desktop !== ws) return;
       const command = data.toString();
-      slots.forEach(({ ws: phone }, i) => {
-        if (
-          phone?.readyState === 1 &&
-          (command === "center" || command === "hit" + i)
-        )
-          phone.send(command === "center" ? "center" : "hit");
-      });
+      if (command === "center") {
+        for (const { ws: phone } of slots)
+          if (phone?.readyState === 1) phone.send("center");
+        return;
+      }
+      const feedback =
+        /^(Swing|Strike|Counter|Deflected|Raise|Guarded|Perfect guard|Evaded|Dodge|Clipped|Hit)([01])$/.exec(
+          command,
+        );
+      if (!feedback) return;
+      const phone = slots[Number(feedback[2])].ws;
+      if (phone?.readyState === 1) phone.send(feedback[1]);
     });
     ws.on("error", () => ws.terminate());
     for (let i = 0; i < 2; i++) {

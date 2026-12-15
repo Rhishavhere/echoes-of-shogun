@@ -36,6 +36,10 @@ Scan the QR for each hand. Tap Enable motion. Hold upright, screen facing
 you, and recenter. Slide either WALK pad to move. Use small forward gestures
 to strike, return to neutral, and raise a hand to guard. Maintain a firm grip.
 
+Haptics can be toggled on each phone. A light tap signals a swing, a stronger
+pulse confirms contact and three taps signal a perfect guard. Phones without
+vibration support still display action cues.
+
 Camera evasion runs MoveNet locally using the bundled OpenVINO runtime.
 Center your face and shoulders, calibrate, and lean or dip to evade.
 Press F3 to see device and inference timing. Keyboard play needs no camera.

@@ -56,6 +56,7 @@ export class LabSession {
         return;
     } else return;
     this.move(action);
+    return true;
   }
   move(action: PlayerAction) {
     const d = this.model;

@@ -2,7 +2,7 @@ import { settings } from "./settings.ts";
 import { Quaternion, Vector3, Euler, MathUtils } from "three";
 import { validSample } from "./packet.mjs";
 import type { Hand } from "./hands";
-import type { Duel } from "./duel";
+import type { Duel, Feedback, Side } from "./duel";
 import { motion } from "./practice.ts";
 import { motionDebug, motionDebugEnabled } from "./motion-debug.ts";
 const rad = Math.PI / 180;
@@ -285,6 +285,21 @@ export class SensorArm {
 }
 export class HandControls {
   arms = [new SensorArm(), new SensorArm()];
+  feedback(action: Feedback, side: Side) {
+    const punch =
+      action === "Swing" ||
+      action === "Strike" ||
+      action === "Counter" ||
+      action === "Deflected";
+    const guard =
+      action === "Raise" || action === "Guarded" || action === "Perfect guard";
+    for (const i of [0, 1] as const) {
+      if (motion.selection !== 2 && motion.selection !== i) continue;
+      if (punch && (side === 1 ? 1 : 0) !== i) continue;
+      if (guard && motion.guard && !this.arms[i].guarding) continue;
+      motion.command?.(`${action}${i}`);
+    }
+  }
   update(i: 0 | 1, values: number[] | null, actor: Duel) {
     const arm = this.arms[i];
     if (!values) {

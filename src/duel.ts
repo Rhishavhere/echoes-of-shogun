@@ -23,6 +23,16 @@ import {
 import { motionDebug, motionDebugEnabled } from "./motion-debug.ts";
 
 export type Side = -1 | 1;
+export type CombatResult =
+  | "Strike"
+  | "Counter"
+  | "Deflected"
+  | "Guarded"
+  | "Perfect guard"
+  | "Evaded"
+  | "Clipped"
+  | "Hit";
+export type Feedback = CombatResult | "Swing" | "Raise" | "Dodge";
 export type Phase =
   "travel" | "menu" | "intro" | "view" | "fight" | "paused" | "end";
 export const STRIKE_BUFFER_SECONDS = 0.12;
@@ -150,6 +160,7 @@ export class Duel {
   fade = 0;
   impact = 0;
   practiceMode = false;
+  onFeedback?: (action: Feedback, side: Side) => void;
   sound = "";
   private soundQueue: string[] = [];
   memory: GuardianMemory = loadMemory();
@@ -232,10 +243,12 @@ export class Duel {
       ? saveMemory(retainedMemory)
       : this.memoryPersistent;
     const keepPractice = this.practiceMode;
+    const onFeedback = this.onFeedback;
     Object.assign(this, new Duel(), {
       memory: retainedMemory,
       memoryPersistent: persistenceAvailable,
       practiceMode: keepPractice,
+      onFeedback,
     });
     this.phase = "intro";
     this.updateAttackPlan(0);
@@ -379,6 +392,7 @@ export class Duel {
       this.learned = pred.side;
     }
     this.pushSound("swing");
+    this.onFeedback?.("Swing", side);
   }
   dodge(side: Side | 0) {
     if (this.phase !== "fight") return;
@@ -406,9 +420,11 @@ export class Duel {
     this.dodgeAt = this.time;
     this.direction = side;
     this.evade = 0.68;
+    if (this.practiceMode) this.onFeedback?.("Dodge", this.side);
     this.pushSound("swing");
   }
-  event(label: string, hit: boolean) {
+  event(label: CombatResult, hit: boolean) {
+    this.onFeedback?.(label, this.side);
     this.notice = label;
     this.fade = 0.63;
     this.impactPower =
@@ -453,7 +469,10 @@ export class Duel {
     const wasGuarding = this.guard;
     this.guard =
       blocking && this.attack <= 0.24 && this.evade <= 0 && this.hurt <= 0;
-    if (this.guard && !wasGuarding) this.guardAt = this.time;
+    if (this.guard && !wasGuarding) {
+      this.guardAt = this.time;
+      this.onFeedback?.("Raise", this.side);
+    }
     const old = this.attack;
     this.attack = Math.max(0, this.attack - dt);
     if (!this.practiceMode && old > 0.33 && this.attack <= 0.33) {

@@ -35,6 +35,12 @@ export function Character({
   const selectionRef = useRef(2);
   const actor = useRef(game);
   actor.current = game;
+  useEffect(() => {
+    game.onFeedback = (action, side) => controls.current.feedback(action, side);
+    return () => {
+      game.onFeedback = undefined;
+    };
+  }, [game]);
   function input(i: 0 | 1, v: number[] | null) {
     if (selectionRef.current !== 2 && selectionRef.current !== i) v = null;
     controls.current.update(i, v, actor.current);

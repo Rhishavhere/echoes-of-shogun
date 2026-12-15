@@ -215,7 +215,9 @@ function Trial({ s }: { s: LabSession }) {
     const d = new Duel();
     d.phase = "fight";
     d.practiceMode = true;
-    d.strike = (side) => s.input(side === 1 ? "R" : "L");
+    d.strike = (side) => {
+      if (s.input(side === 1 ? "R" : "L")) d.onFeedback?.("Swing", side);
+    };
     return d;
   });
   const trial = s.trial,

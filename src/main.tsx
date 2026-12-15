@@ -272,8 +272,6 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       if (snd === "hit") {
         music?.air(485, 0.17, 0.65);
         if (!preview && settings.shake) hold = 0.045 * activeDuel.impactPower;
-        if (activeDuel.notice === "Strike" || activeDuel.notice === "Counter")
-          motion.command?.(activeDuel.side === 1 ? "hit1" : "hit0");
         tone(192, 39, 0.34, 0.57);
         tone(650, 65, 0.12);
       } else if (snd === "swing") {

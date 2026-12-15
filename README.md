@@ -107,7 +107,7 @@ If your network isolates devices or your phone restricts certificate installatio
 | Evade | Tap A or D in the indicated direction | Lean left or right, or duck |
 | Recenter | R during play | Tap **Recenter** on the phone |
 
-A perfect guard extends the counter window. Alternate hands to build a chain. Supported phones vibrate when a strike lands.
+A perfect guard extends the counter window. Alternate hands to build a chain. On supported phones, **Haptics** gives the striking hand a light pulse on the swing and a stronger pulse on contact. A counter gives a double pulse. A perfect guard gives three taps on the guarding hand. Both active phones signal a successful evade or incoming damage. Turn haptics off on either controller to keep only the on-screen cues. Vibration depends on your phone, browser and device settings.
 
 | Shortcut | Action |
 | --- | --- |
