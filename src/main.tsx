@@ -115,6 +115,8 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     player = fighter(arena, false, shadow),
     guardian = fighter(arena, true, shadow);
   function resize() {
+    renderer.shadowMap.enabled = settings.quality === "High";
+    renderer.shadowMap.type = T.PCFShadowMap;
     renderer.setPixelRatio(
       settings.quality === "Performance"
         ? Math.min(1, 1100 / innerWidth)
@@ -235,7 +237,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       d.phase === "menu"
         ? 0
         : d.phase === "intro"
-          ? T.MathUtils.smootherstep(d.time, 0, 1.5)
+          ? T.MathUtils.smootherstep(d.time, 0, d.story ? 2.8 : 1.5)
           : 1;
     const walking = d.phase === "travel" || (d.phase === "paused" && traveling);
     const stage = road.active ? road.chapter.z : 0;
@@ -244,15 +246,11 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       elapsed,
       arena.position.z,
       walking && !road.cinematic ? stage : undefined,
+      road.active ? road.index : -1,
+      road.active && road.index === 1 && settings.shake
+        ? Math.max(0, 1 - 4 * Math.abs((elapsed % 9) - 1.3))
+        : 0,
     );
-    const dusk = T.MathUtils.smoothstep(arena.position.z, 5, 50);
-    (scene.fog as T.FogExp2).color
-      .setHex(0x4885a2)
-      .lerp(new T.Color(0x343352), dusk);
-    scene.background = (scene.background as T.Color)
-      .setHex(0x86bed2)
-      .lerp(new T.Color(0x8b647a), dusk);
-
     player.animate(
       elapsed,
       preview ? practice : d,
@@ -574,7 +572,11 @@ function App() {
           road.clock = Math.max(road.clock, 6);
           e.preventDefault();
         }
-        if (["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code))
+        if (
+          ["KeyW", "KeyA", "KeyS", "KeyD", "ShiftLeft", "ShiftRight"].includes(
+            e.code,
+          )
+        )
           road.keys.add(e.code);
       }
       if (e.code === "KeyR" && controllers) motion.command?.("center");
@@ -698,8 +700,8 @@ function App() {
               </small>
             </div>
             <div className="keys">
-              W A S D　/　Hold mouse to steer　/　Slide either phone pad　
-              ·　Esc Pause
+              W A S D + Shift　/　Hold mouse to steer　/　Slide either phone
+              pad　 ·　Esc Pause
             </div>
           </>
         ))}
@@ -813,6 +815,9 @@ function App() {
             <button onClick={() => setHelp(true)}>How to play</button>
           </div>
         </main>
+      )}
+      {phase === "intro" && road.active && (
+        <div className="challenge">“{road.chapter.challenge}”</div>
       )}
       {(phase === "fight" || phase === "intro") && (
         <>
@@ -987,7 +992,8 @@ function App() {
                 <Review d={d} />
                 {d.battlesFought > 0 && (
                   <p>
-                    Guardian memory · {d.battlesFought} fights:{" "}
+                    Guardian memory · {d.battlesFought}{" "}
+                    {d.battlesFought === 1 ? "fight" : "fights"} ·{" "}
                     {d.favoriteMove || "No repeated habit yet"}
                   </p>
                 )}

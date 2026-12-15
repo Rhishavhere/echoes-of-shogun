@@ -53,6 +53,7 @@ export function fighter(
     z: number,
   ) {
     const m = new T.Mesh(geo, material(c));
+    m.castShadow = true;
     m.position.set(x, y, z);
     g.add(m);
     return m;
@@ -317,6 +318,26 @@ export function fighter(
     target: { x: 0, y: -0.13, z: 0.39, roll: 0 },
     weight: 0,
   }));
+  const crown = group(head, 0, 0.1, 0),
+    mantle = group(body, 0, 0.56, 0);
+  if (rival)
+    for (const sign of [-1, 1]) {
+      box(crown, belt, sign * 0.17, 0.14, 0.19, 0.055, 0.34, 0.045).rotation.z =
+        -sign * 0.97;
+      box(crown, belt, sign * 0.31, 0.29, 0.19, 0.035, 0.19, 0.045).rotation.z =
+        -sign * 0.26;
+      for (let i = 0; i < 3; i++)
+        box(
+          mantle,
+          i === 2 ? belt : ink,
+          sign * (0.25 + i * 0.016),
+          -0.045 * i,
+          0,
+          0.23,
+          0.05,
+          0.37,
+        ).rotation.z = -sign * 0.24;
+    }
   let advance = 0,
     lean = 0,
     drop = 0;
@@ -324,6 +345,8 @@ export function fighter(
     root,
     head,
     costume(i: number) {
+      crown.visible = i === 2;
+      mantle.visible = i > 0;
       material(cloth).color.set(["#994135", "#1a565e", "#323046"][i]);
       material(belt).color.set(["#ffc479", "#abd9e5", "#d38d31"][i]);
     },
@@ -427,7 +450,7 @@ export function fighter(
       }
       root.position.set(
         (rival ? 1 : -1) *
-          (0.82 - Math.max(0.6 * strike, advance * 0.49) + hit * 0.36) +
+          (0.82 - Math.max(0.6 * strike, advance * 0.49) + hit * 0.68) +
           (1 - mix) * 0.19,
         0,
         (rival ? -2.5 : 0.98) * (1 - mix) + slip * d.direction * 0.48,
@@ -442,13 +465,23 @@ export function fighter(
       const isRightCross = side === -1;
       const coilScale =
         rival && d.enemyReadReason !== "alternating" ? 0.72 : 0.55;
-      const readYaw = readBrace && !anyGuard ? d.anticipatedSide * 0.14 : 0;
+      const twist = control?.free
+        ? T.MathUtils.clamp(
+            ((control.hands[1]?.z ?? 0.39) - (control.hands[0]?.z ?? 0.39)) *
+              0.7,
+            -0.25,
+            0.25,
+          )
+        : 0;
+      const readYaw =
+        twist * (1 - strike) +
+        (readBrace && !anyGuard ? d.anticipatedSide * 0.14 : 0);
       body.rotation.set(
         0.08 +
           (anyGuard ? 0.14 : 0) +
           Math.max(drop, d.direction === 0 ? slip : 0) * 0.34 +
           strike * (isRightCross ? 0.38 : 0.3) +
-          advance * 0.14 -
+          advance * 0.21 -
           hit * 1.85 -
           wind * 0.28,
         -side * strike * (isRightCross ? 0.46 : 0.34) +
@@ -457,9 +490,9 @@ export function fighter(
         0.02 * Math.sin(t * 2) + slip * d.direction * 0.18 + lean * 0.25,
       );
       arms.forEach(({ arm, fore, s, leg, knee, streak }, index) => {
-        knee.rotation.x = 0;
+        knee.rotation.x = 0.16 * advance + 0.12 * strike + 0.23 * hit;
         leg.rotation.set(
-          -s * 0.2 - strike * s * side * 0.19,
+          -knee.rotation.x * 0.55 - s * 0.2 - strike * s * side * 0.19,
           0,
           s * (0.26 + strike * 0.11),
         );

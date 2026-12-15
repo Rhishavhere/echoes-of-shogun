@@ -1,3 +1,4 @@
+import { settings } from "./settings";
 import * as T from "three";
 import { inlay } from "./stone";
 export function world(scene: T.Scene) {
@@ -8,7 +9,19 @@ export function world(scene: T.Scene) {
   scene.add(new T.HemisphereLight(0xbfeaff, 0x66506b, 1.65));
   const sun = new T.DirectionalLight(0xffedc1, 2.65);
   sun.position.set(4, 7, -6);
-  scene.add(sun);
+  scene.add(sun, sun.target);
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, {
+    left: -6,
+    right: 6,
+    bottom: -6,
+    top: 6,
+    near: 0.5,
+    far: 22,
+  });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.012;
+  sun.shadow.bias = -0.0003;
   const fill = new T.DirectionalLight(0xffc09a, 1.04);
   fill.position.set(-5, 4, 3);
   scene.add(fill);
@@ -582,6 +595,7 @@ export function world(scene: T.Scene) {
       m.setMatrixAt(i, matrix);
       m.setColorAt(i, color);
     });
+    m.receiveShadow = true;
     scene.add(m);
   }
   const drift = new T.InstancedMesh(leaf, new T.MeshBasicMaterial(), 210);
@@ -590,13 +604,89 @@ export function world(scene: T.Scene) {
     return [r() * 14 - 7, r() * 8, r() * 10 - 8, 0.5 + r()];
   });
   scene.add(drift);
-  return (t: number, zFocus = 0, goal?: number) => {
+
+  const drops = new T.BufferGeometry(),
+    coords = new T.BufferAttribute(new Float32Array(6 * 860), 3);
+  drops.setAttribute("position", coords);
+  const rain = new T.LineSegments(
+    drops,
+    new T.LineBasicMaterial({
+      color: 0xc2e2ff,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+    }),
+  );
+  rain.frustumCulled = false;
+  scene.add(rain);
+  const motes = new T.BufferGeometry(),
+    glints = new T.BufferAttribute(new Float32Array(3 * 95), 3);
+  motes.setAttribute("position", glints);
+  const fireflies = new T.Points(
+    motes,
+    new T.PointsMaterial({
+      size: 0.045,
+      blending: T.AdditiveBlending,
+      color: 0xffd46a,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  fireflies.frustumCulled = false;
+  scene.add(fireflies);
+  const fog = scene.fog as T.FogExp2,
+    sky = scene.background as T.Color;
+  return (t: number, zFocus = 0, goal?: number, chapter = -1, flash = 0) => {
+    const low = settings.quality === "Performance";
+    sun.castShadow = settings.quality === "High";
+    sun.position.z = zFocus - 6;
+    sun.target.position.z = zFocus;
+    const i = chapter + 1;
+    sky.setHex([0x86bed2, 0xffbc72, 0x657790, 0x18284c][i]);
+    fog.color.setHex([0x4885a2, 0xc97a56, 0x495d78, 0x264069][i]);
+    fog.density = [0.047, 0.041, 0.069, 0.05][i];
+    sun.color.setHex([0xffedc1, 0xffac57, 0xc4ddff, 0x96caff][i]);
+    sun.intensity = [2.65, 3.4, 1.95, 2.1][i] + flash * 3;
+    fill.color.setHex(chapter === 1 ? 0x94bbeb : 0xffc09a);
+    fog.color.lerp(sun.color, 0.34 * flash);
+    sky.lerp(sun.color, 0.55 * flash);
+    rain.visible = chapter === 1;
+    fireflies.visible = chapter === 2;
+    drift.visible = chapter < 1;
+    drift.count = low ? 90 : 210;
+    if (rain.visible) {
+      rain.position.z = zFocus;
+      const count = low ? 320 : 860;
+      drops.setDrawRange(0, count * 2);
+      for (let k = 0; k < count; k++) {
+        const y = 9 - ((t * (8 + (k % 5)) + k * 0.379) % 9);
+        const x = ((k * 7.395) % 18) - 9 + 0.24 * y;
+        const z = ((k * 3.3247) % 18) - 14;
+        coords.setXYZ(2 * k, x, y, z);
+        coords.setXYZ(2 * k + 1, x + 0.06, y + 0.25, z);
+      }
+      coords.needsUpdate = true;
+    }
+    if (fireflies.visible) {
+      fireflies.position.z = zFocus;
+      fireflies.material.opacity = 0.75 + 0.22 * Math.sin(3 * t);
+      for (let k = 0; k < 95; k++)
+        glints.setXYZ(
+          k,
+          Math.sin(k * 3.7) * 6 + Math.sin(t * 0.5 + k),
+          1.45 + Math.cos(t * 0.65 + k * 2.31) + 0.4 * Math.sin(k + t),
+          (-k % 13) + Math.cos(k + t * 0.4),
+        );
+      glints.needsUpdate = true;
+    }
+
     marker.visible = halo.visible = goal !== undefined;
     marker.position.set(0, 1.7 + 0.12 * Math.sin(t * 3), goal ?? 0);
     halo.position.z = goal ?? 0;
     marker.children[0].rotation.z = t;
     drift.position.z = zFocus;
-    moon.position.z = zFocus - 35;
+    moon.position.set(8, 7, zFocus - 35);
+    if (!drift.visible) return;
 
     for (let i = 0; i < seeds.length; i++) {
       const seedRow = seeds[i];

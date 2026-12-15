@@ -82,7 +82,7 @@ export function Echo({ d }: { d: Duel }) {
             {d.chain > 1 && d.time - d.lastHit < 1.45 ? "　×" + d.chain : ""}
           </div>
           <div>
-            AI　
+            AI ·
             {pred.side
               ? (pred.side === 1 ? "R " : "L ") +
                 Math.round(pred.confidence * 100) +
@@ -103,7 +103,7 @@ export function Echo({ d }: { d: Duel }) {
 export function Review({ d }: { d: Duel }) {
   return (
     <div className="review">
-      <small>Sensei review　·　Rank {d.rank}</small>
+      <small>Rank {d.rank}</small>
       <div>
         {[
           ["Accuracy", d.accuracy + "%"],

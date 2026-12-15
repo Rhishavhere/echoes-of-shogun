@@ -398,7 +398,7 @@ export class Duel {
   tick(dt: number, blocking: boolean) {
     if (this.phase === "intro") {
       this.time += dt;
-      if (this.time >= 1.5) {
+      if (this.time >= (this.story ? 2.8 : 1.5)) {
         this.phase = "fight";
         this.time = 0;
       }

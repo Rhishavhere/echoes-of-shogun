@@ -844,3 +844,27 @@ article hr {
   color: white;
   letter-spacing: 0.02em;
 }
+
+.challenge {
+  position: fixed;
+  bottom: 17vh;
+  color: #fff2d5;
+  width: 100%;
+  text-align: center;
+  text-shadow: 0 2px 5px black;
+  font: italic clamp(18px, 2vw, 30px) Georgia;
+  animation: line-in 2.8s both;
+  pointer-events: none;
+}
+@keyframes line-in {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  15%,
+  85% {
+    opacity: 1;
+    transform: none;
+  }
+}
