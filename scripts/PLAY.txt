@@ -10,6 +10,14 @@ Controllers. Quick Duel goes straight to combat.
 Enter skips a chapter opening. Follow the gold diamond with WASD or hold
 the mouse button and steer left or right. Press Esc to pause or change view.
 
+QUICK TOUR
+AI Showcase lets you teach the guardian a pattern with the Left and Right buttons.
+In a duel, F2 toggles live sensor rates, motion traces and guardian predictions.
+R recenters paired controllers and recalibrates the camera. Pause for sensitivity,
+sound and rendering options. Choose Performance for slower hardware.
+Hold Shift to sprint or slide either pad to its edge. Continue resumes a saved chapter.
+Motion training is optional. Select Skip training to go straight to the story.
+
 DUELS
 J and K or left and right click strike. Vary your timing and hand.
 Hold Space as the warning appears, or tap A or D in the indicated direction.

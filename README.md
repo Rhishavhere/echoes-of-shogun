@@ -26,11 +26,23 @@ Follow the gold diamond through **The Moon Gate**, cross the **Bridge of Ash** a
 | --- | --- |
 | ![The Wanderer crosses a red bridge toward a gold waypoint at the shrine](screenshots/shrine-road.jpg) | ![An over-the-shoulder duel with a first-person view in the upper right](screenshots/ferryman.jpg) |
 
+## See the guardian learn
+
+Open **AI showcase** and repeat the same hand until the guardian makes a prediction. Switch hands to see how the prediction changes. The exercise uses the game’s pattern predictor without saving a fight. OpenVINO runs the separate MoveNet pose tracker.
+
+During play, **F2** toggles a transparent feed. IMU traces show peak linear acceleration between refreshes. Hz counts samples received by the game in the last second. The camera reports pose confidence. The AI trace shows next-hand prediction confidence, and correct reads count guesses made before a strike. A flat baseline means the guardian has no confident prediction.
+
+After a duel, the Sensei grades accuracy, defense and health. Reaction time averages successful defenses started during a warning. A guard held before the warning earns no timing sample. Alternate hands to build a chain. A perfect guard extends your counter window.
+
+**Continue** resumes your saved chapter. Starting a new story replaces that checkpoint. Use **Settings** to adjust volume, hand sensitivity and impact shake. Performance reduces rendering resolution. High adds dynamic fighter shadows.
+
 ## Controls
 
 | Action | Keyboard and mouse | Motion controls |
 | --- | --- | --- |
 | Walk | WASD or hold the mouse button and steer | Slide the **WALK** pad on either phone |
+| Sprint | Hold Shift while moving | Slide the pad to its edge |
+| Recenter motion | R | Recenter on the phone |
 | Strike left or right | J or K, or left or right click | Move the corresponding phone forward, then return to neutral |
 | Guard | Hold Space | Raise a hand |
 | Evade | Tap A or D in the indicated direction | Lean left or right, or duck |
