@@ -1212,3 +1212,70 @@ test("a held guard gives a single raise pulse and feedback distinguishes a defle
   advance(d, 18, false);
   assert.deepEqual(seen, ["Raise", "Guarded", "Swing", "Deflected"]);
 });
+
+import { opening, balance, nextRound, result, tiers } from "./src/gauntlet.ts";
+test("Quick Duel stays live past a minute and ends only on health depletion", () => {
+  const d = new Duel();
+  d.start(opening("Easy"));
+  advance(d, 90 * 60);
+  assert.equal(d.phase, "fight");
+  assert.equal(d.hp, 100);
+  assert.equal(d.enemy, 100);
+  advance(d, 60 * 60, false);
+  assert.equal(d.phase, "end");
+  assert.equal(d.hp, 0);
+  assert.equal(result(d).earned, 0);
+});
+test("Quick Duel carries learning and awards each victory once, then resets", () => {
+  const d = new Duel();
+  d.start(opening("Medium"));
+  advance(d, 100);
+  d.strike(-1);
+  advance(d, 50);
+  d.enemy = 0;
+  advance(d, 2);
+  assert.equal(d.won, true);
+  const run = nextRound(d);
+  assert.equal(run.wins, 1);
+  assert.ok(run.score > 0);
+  assert.deepEqual(nextRound(d), run);
+  d.start(run, true);
+  assert.equal(d.memory.battles, 1);
+  assert.equal(d.hp, 100);
+  assert.equal(d.enemy, 100);
+  advance(d, 60 * 60, false);
+  assert.equal(d.hp, 0);
+  assert.deepEqual(nextRound(d), run);
+  d.start(nextRound(d), true);
+  assert.equal(d.memory.battles, 2);
+  d.start(opening("Hard"));
+  assert.equal(d.memory.battles, 0);
+  assert.equal(d.run.wins, 0);
+  assert.equal(d.run.score, 0);
+  d.leaveRun();
+  assert.equal(d.run, null);
+  assert.equal(d.rules, null);
+});
+test("Difficulty ramps without a final level or unavoidable damage", () => {
+  for (const tier of tiers) {
+    let before = balance(opening(tier));
+    for (const wins of [1, 5, 10, 30, 1000]) {
+      const after = balance({ tier, wins, score: 0 });
+      assert.ok(
+        after.tempo < before.tempo &&
+          after.damage <= before.damage &&
+          after.damage > 0 &&
+          after.readRate > before.readRate,
+      );
+      before = after;
+    }
+  }
+  const hard = balance({ tier: "Hard", wins: 1, score: 0 });
+  assert.ok(hard.taken > balance({ tier: "Medium", wins: 5, score: 0 }).taken);
+  const d = new Duel();
+  d.start({ tier: "Hard", score: 0, wins: 1000 });
+  d.phase = "fight";
+  for (let i = 0; i < 1800; i++) d.tick(1 / 60, d.next < 0.1);
+  assert.ok(d.perfectGuards > 10);
+  assert.equal(d.hp, 100);
+});

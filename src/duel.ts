@@ -1,3 +1,4 @@
+import { balance, type Run } from "./gauntlet.ts";
 import { Rival } from "./rival.ts";
 import {
   commitBattleToMemory,
@@ -70,12 +71,26 @@ export class Duel {
   reactions: number[] = [];
   impactPower = 0;
   story = false;
+  run: Run | null = null;
+  rules: ReturnType<typeof balance> | null = null;
+  get won() {
+    return this.hp > 0 && this.enemy === 0;
+  }
+  private readCredit = 0;
+  leaveRun() {
+    if (this.run)
+      Object.assign(this, new Duel(), { onFeedback: this.onFeedback });
+  }
   retries = 0;
   private lastDeflected = false;
   get assisted() {
     return this.story && this.retries >= 2;
   }
   private damage(counter: boolean) {
+    if (this.rules)
+      return (
+        this.rules.damage + (counter ? 5 : 0) + Math.min(2, this.chain - 1)
+      );
     if (!this.story) return (counter ? 21 : 12) + (2 - this.chapter) * 3;
     const base = [14, 10, 8][this.chapter];
     return (
@@ -230,7 +245,26 @@ export class Duel {
     this.memory = createEmptyMemory();
     this.memoryPersistent = saveMemory(this.memory);
   }
-  start() {
+  start(run: Run | null = null, carry = false) {
+    if (run) {
+      const memory =
+        carry && this.run
+          ? decayForNewBattle(this.memory)
+          : createEmptyMemory();
+      const rules = balance(run);
+      Object.assign(this, new Duel(), {
+        onFeedback: this.onFeedback,
+        run,
+        rules,
+        memory,
+        memoryPersistent: false,
+        next: rules.opening,
+        phase: "intro",
+      });
+      this.updateAttackPlan(0);
+      return;
+    }
+    this.leaveRun();
     const hadActivity = this.left + this.right + this.beat > 0;
     if (hadActivity && !this.battleRecorded) {
       this.recordBattle(undefined);
@@ -284,7 +318,7 @@ export class Duel {
       readAttempts: this.roundReadAttempts,
       playerWon,
     });
-    this.memoryPersistent = saveMemory(this.memory);
+    if (!this.run) this.memoryPersistent = saveMemory(this.memory);
   }
 
   private recordAction(action: PlayerAction) {
@@ -370,17 +404,23 @@ export class Duel {
     const anticipated =
       this.bias ||
       (pred.confidence >= LEARNING_TUNING.predictionConfidence ? pred.side : 0);
+    if (this.rules && anticipated === side)
+      this.readCredit = Math.min(1.99, this.readCredit + this.rules.readRate);
+    const canCover = this.rules
+      ? this.readCredit >= 1
+      : (!this.story || !this.lastDeflected) &&
+        (this.chapter === 2 ||
+          (this.left + this.right) % (4 - this.chapter) === 0) &&
+        (this.left + this.right) % 4 !== 1;
     this.cover =
       this.time - this.defended > 0.32 &&
       anticipated === side &&
-      (!this.story || !this.lastDeflected) &&
-      (this.chapter === 2 ||
-        (this.left + this.right) % (4 - this.chapter) === 0) &&
-      (this.left + this.right) % 4 !== 1 &&
+      canCover &&
       this.next > 0.25 &&
       this.recoil <= 0
         ? side
         : 0;
+    if (this.rules && this.cover) this.readCredit--;
     this.recordAction(side === -1 ? "L" : "R");
     this.pattern.push(side);
     if (this.pattern.length > 5) this.pattern.shift();
@@ -573,7 +613,10 @@ export class Duel {
         this.event("Evaded", false);
       } else if (clippedEvade) {
         this.chain = 0;
-        this.hp = Math.max(0, this.hp - 10);
+        this.hp = Math.max(
+          0,
+          this.hp - (this.rules ? Math.ceil(this.rules.taken * 0.7) : 10),
+        );
         this.recordOutcome("taken");
         this.hurt = 0.24;
         this.evade = 0;
@@ -586,6 +629,8 @@ export class Duel {
         this.recordOutcome("guarded");
         this.response(this.guardAt);
         const perfect = this.time - this.guardAt <= 0.16;
+        if (!perfect && this.rules)
+          this.hp = Math.max(0, this.hp - this.rules.chip);
         if (perfect) {
           this.perfectGuards++;
           this.counterWindow = 1.05;
@@ -594,9 +639,11 @@ export class Duel {
         this.event(perfect ? "Perfect guard" : "Guarded", false);
       } else {
         this.chain = 0;
-        const damage = this.story
-          ? [11, 13, 16][this.chapter]
-          : [11, 15, 20][this.chapter];
+        const damage = this.rules
+          ? this.rules.taken
+          : this.story
+            ? [11, 13, 16][this.chapter]
+            : [11, 15, 20][this.chapter];
         this.hp = Math.max(0, this.hp - damage + (this.assisted ? 3 : 0));
         this.recordOutcome("taken");
         this.hurt = 0.34;
@@ -624,11 +671,15 @@ export class Duel {
         if (this.assisted) this.next += 0.24;
         if (this.notice === "Perfect guard") this.next += 0.45;
       }
+      if (this.rules) {
+        this.next = Math.max(0.94, this.next * this.rules.tempo);
+        if (this.notice === "Perfect guard") this.next += 0.32;
+      }
       this.updateAttackPlan(this.beat);
     }
     if (!this.hp || !this.enemy) {
       this.phase = "end";
-      this.recordBattle(this.hp > 0);
+      this.recordBattle(this.won);
     }
   }
   get advice() {

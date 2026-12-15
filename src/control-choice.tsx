@@ -91,6 +91,7 @@ export function ControlChoice({
           {modes.map((mode, i) => (
             <button
               key={mode.name}
+              data-remote={i ? "Motion setup" : "Keyboard"}
               autoFocus={i === 0}
               className={"mode-card " + (i ? "moon" : "sun")}
               onClick={i ? motion : keyboard}
@@ -128,7 +129,7 @@ export function ControlChoice({
             </button>
           ))}
         </div>
-        <button className="choice-back" onClick={back}>
+        <button data-remote="Back" className="choice-back" onClick={back}>
           <kbd>Esc</kbd> Back
         </button>
       </div>

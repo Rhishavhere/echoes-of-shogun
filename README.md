@@ -9,7 +9,7 @@
 
 **Echoes of the Shogun** is a single-player martial arts game for Windows. Hold a phone in each hand to strike and guard while a webcam reads your evasions. The opponent learns which hand you favor and what you tend to do next.
 
-[Play on Windows](#play-on-windows) · [Story](#story) · [AI Lab](#ai-lab) · [Motion setup](#motion-setup) · [Controls](#controls) · [Intel OpenVINO](#intel-openvino) · [Architecture](#architecture) · [Build](#build-from-source) · [Changelog](CHANGELOG.md)
+[Play on Windows](#play-on-windows) · [Quick Duel](#quick-duel--crimson-sanctuary) · [Story](#story) · [AI Lab](#ai-lab) · [Motion setup](#motion-setup) · [Controls](#controls) · [Intel OpenVINO](#intel-openvino) · [Architecture](#architecture) · [Build](#build-from-source)
 
 ## Play on Windows
 
@@ -17,7 +17,17 @@
 2. Choose **Begin Story** → **Keyboard / Mouse**. Follow the gold diamond with **WASD**. Hold **Shift** to sprint. For physical play, choose **BodyCam / Phone Controllers** and follow [Motion setup](#motion-setup).
 3. When the Gatekeeper arrives, choose **1** for shoulder view or **2** for side view. Press **V** to switch during combat. Your choice carries through retries and later chapters.
 
-**Want to try one fight?** Choose **Quick Duel**. Strike with **J** and **K**, hold **Space** when the warning appears, then release and strike as soon as you see *Guarded*.
+## Quick Duel · Crimson Sanctuary
+
+Choose **Easy**, **Medium** or **Hard** to start an endless run under the red moon. Each duel ends when one health bar reaches zero. There’s no clock. Easy gives you time to learn, Medium gets fierce around duel six, and Hard jumps sharply at duel two.
+
+- Strike with **J** and **K**. Guard with **Space** and release to counter. Stronger rivals can damage you through a regular guard. A perfect guard or a successful evade prevents damage.
+- Choose **Pair phones / camera** before picking a difficulty. Either linked phone can choose a difficulty, pause, switch views, skip the replay and start the next duel.
+- Every win earns points for health, accuracy, defense, counters and chains. Difficulty and consecutive victories increase the multiplier. Your report shows a fighting title, rank, reaction time and how often the rival read your moves.
+
+**Next duel** restores health and carries your score and the rival’s learned patterns forward. **Retry duel** keeps the same level and score after a loss. **Restart run** or returning to the main menu clears the run, including the rival’s memory. Story memory stays separate.
+
+![Crimson Sanctuary in shoulder view](screenshots/crimson-sanctuary.jpg)
 
 > GitHub’s **Download ZIP** contains source code. If you have a clone instead of the Windows package, see [Build from source](#build-from-source).
 

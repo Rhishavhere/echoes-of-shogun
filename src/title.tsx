@@ -108,6 +108,17 @@ export function Title({
           {entries.map(({ icon, name, run }) => (
             <button
               key={icon}
+              data-remote={
+                icon === "duel"
+                  ? "Quick duel"
+                  : icon === "resume"
+                    ? "Continue"
+                    : icon === "journey"
+                      ? "Begin story"
+                      : icon === "motion"
+                        ? "Motion setup"
+                        : undefined
+              }
               title={icon === "resume" ? chapters[index].title : undefined}
               onClick={run}
             >

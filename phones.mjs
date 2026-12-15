@@ -150,6 +150,11 @@ pc.on("upgrade", (req, socket, head) => {
     ws.on("message", (data, binary) => {
       if (binary || desktop !== ws) return;
       const command = data.toString();
+      if (command.startsWith("menu:") || command.startsWith("hud:")) {
+        for (const { ws: phone } of slots)
+          if (phone?.readyState === 1) phone.send(command);
+        return;
+      }
       if (command === "center") {
         for (const { ws: phone } of slots)
           if (phone?.readyState === 1) phone.send("center");
@@ -271,6 +276,18 @@ phone.on("upgrade", (req, socket, head) => {
         ) {
           send({ i, walk: values.walk });
           slot.padTime = slot.last;
+        }
+        return;
+      }
+      if (
+        !binary &&
+        typeof values?.tap === "string" &&
+        /^\d{1,9}:\d$/.test(values.tap)
+      ) {
+        const now = Date.now();
+        if (!slot.lastTap || now - slot.lastTap > 150) {
+          slot.lastTap = slot.last = now;
+          send({ i, tap: values.tap });
         }
         return;
       }

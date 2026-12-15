@@ -131,6 +131,7 @@ function backendDeviceMode(backend: VisionBackend): OpenVinoDeviceMode {
 }
 
 export function Camera({
+  quick = false,
   story,
   game,
   close,
@@ -138,6 +139,7 @@ export function Camera({
   setup,
   debug,
 }: {
+  quick?: boolean;
   story: boolean;
   game: Duel;
   close: () => void;
@@ -857,7 +859,11 @@ export function Camera({
       <canvas ref={sample} width={width} height={height} hidden />
       {setup && (
         <small>
-          {story ? "Story · Camera evasion" : "Character · local practice"}
+          {quick
+            ? "Quick Duel · Camera evasion"
+            : story
+              ? "Story · Camera evasion"
+              : "Character · local practice"}
         </small>
       )}
       <div className="backend-switch" role="group" aria-label="Vision backend">
@@ -965,18 +971,28 @@ export function Camera({
             </p>
           )}
           <div>
-            <button disabled={!ready || !!count} onClick={startCalibration}>
+            <button
+              data-remote="Calibrate"
+              disabled={!ready || !!count}
+              onClick={startCalibration}
+            >
               {count
                 ? "Hold still · " + count
                 : calibrated
                   ? "Recalibrate"
                   : "Calibrate"}
             </button>
-            <button onClick={close}>Back</button>
+            <button data-remote="Back" onClick={close}>
+              Back
+            </button>
           </div>
           {calibrated && ready && trackingStatus === "ok" && (
-            <button className="brush" onClick={begin}>
-              Begin story
+            <button
+              data-remote={quick ? "Choose difficulty" : "Begin story"}
+              className="brush"
+              onClick={begin}
+            >
+              {quick ? "Choose difficulty" : "Begin story"}
             </button>
           )}
         </>

@@ -10,6 +10,7 @@ const relay = !!document.querySelector('meta[name="hand-relay"]');
 const roles = ["Left", "Right"] as const;
 
 export function Character({
+  quick = false,
   lab = false,
   story,
   game,
@@ -18,6 +19,7 @@ export function Character({
   webcam,
   begin,
 }: {
+  quick?: boolean;
   lab?: boolean;
   story: boolean;
   game: Duel;
@@ -66,6 +68,49 @@ export function Character({
     const ws = relay ? new WebSocket("ws://" + location.host + "/hands") : null;
     let active = true;
     const last = [0, 0];
+    // Only explicit, currently mounted actions can be invoked. A screen change
+    // invalidates taps from either phone, including delayed taps from a replay.
+    let version = 0,
+      prior = "",
+      stats = "",
+      blockedUntil = 0;
+    function sync() {
+      if (
+        lab ||
+        ws?.readyState !== 1 ||
+        !motion.sensors.some((s) => s.connected)
+      )
+        return [];
+      const buttons = document.querySelector("dialog[open]")
+        ? []
+        : Array.from(
+            document.querySelectorAll<HTMLButtonElement>(
+              "button[data-remote]:not(:disabled)",
+            ),
+          ).filter(
+            (b) =>
+              !b.closest("[hidden]") ||
+              b.parentElement?.hasAttribute("data-commands"),
+          );
+      const names = buttons.map((b) => b.dataset.remote).join("|");
+      const duel = actor.current;
+      const screen = duel.phase + "/" + names;
+      if (screen !== prior) {
+        prior = screen;
+        ws.send("menu:" + ++version + ":" + names);
+      }
+      const row =
+        duel.phase === "fight" ||
+        duel.phase === "paused" ||
+        duel.phase === "end"
+          ? [duel.hp, duel.enemy, duel.run ? duel.run.wins + 1 : 0].join(",")
+          : "";
+      if (row !== stats) {
+        stats = row;
+        ws.send("hud:" + row);
+      }
+      return buttons;
+    }
     const diagnostics = motionDebugEnabled
       ? {
           started: [performance.now(), performance.now()],
@@ -86,10 +131,23 @@ export function Character({
       };
       ws.onmessage = (e) => {
         if (!active) return;
-        const { i, code, connected, values, walk, relayDiag } = JSON.parse(
+        const { i, code, connected, values, walk, relayDiag, tap } = JSON.parse(
           e.data,
         );
         if (i !== 0 && i !== 1) return;
+        if (typeof tap === "string") {
+          const [screen, index] = tap.split(":").map(Number);
+          const button = sync()[index];
+          if (
+            screen === version &&
+            button &&
+            performance.now() > blockedUntil
+          ) {
+            blockedUntil = performance.now() + 250;
+            button.click();
+          }
+          return;
+        }
         if (walk) {
           road.pad(i, walk);
           return;
@@ -178,6 +236,7 @@ export function Character({
             input(i, values);
           else if (diagnostics) diagnostics.phaseSkips[i]++;
         } else if (connected || typeof code === "string") {
+          prior = stats = "";
           Object.assign(motion.sensors[i], {
             connected: !!connected,
             times: [],
@@ -200,6 +259,7 @@ export function Character({
       };
     }
     const id = setInterval(() => {
+      sync();
       for (const i of [0, 1] as const)
         if (last[i] && performance.now() - last[i] > 450) {
           last[i] = 0;
@@ -248,9 +308,13 @@ export function Character({
   return (
     <div className="studio practice">
       <small>
-        {story ? "Story · Motion setup" : "Training ground · Camera off"}
+        {quick
+          ? "Quick Duel · Motion setup"
+          : story
+            ? "Story · Motion setup"
+            : "Training ground · Camera off"}
       </small>
-      <h2>{story ? "Pair your phones" : "Character"}</h2>
+      <h2>{story || quick ? "Pair your phones" : "Character"}</h2>
       <div className="views">
         {[...roles, "Both"].map((name, i) => (
           <button
@@ -300,8 +364,11 @@ export function Character({
           ? "Reach to strike. Raise a hand to guard. Add a camera to lean or duck."
           : "No phone connected? Test with J / K and Space."}
       </p>
-      <button onClick={webcam}>Add camera evasion</button>
+      <button data-remote="Add camera" onClick={webcam}>
+        Add camera evasion
+      </button>
       <button
+        data-remote={quick ? "Choose difficulty" : "Begin story"}
         className="brush"
         onClick={() => {
           for (const i of [0, 1] as const)
@@ -309,9 +376,11 @@ export function Character({
           begin();
         }}
       >
-        Begin story
+        {quick ? "Choose difficulty" : "Begin story"}
       </button>
-      <button onClick={close}>Back</button>
+      <button data-remote="Back" onClick={close}>
+        Back
+      </button>
     </div>
   );
 }

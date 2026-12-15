@@ -1,3 +1,6 @@
+import { DifficultyCards, QuickReport } from "./quick";
+import { opening, nextRound, type Run } from "./gauntlet.ts";
+import { sanctuary } from "./sanctuary";
 import { Lab, LabBoundary } from "./lab";
 let inLab = false;
 import { captureViews, ViewChoice } from "./view-choice";
@@ -70,14 +73,14 @@ function chooseView(side: boolean) {
     tone(294, 293, 1, 0.14);
   }
 }
-function start() {
+function start(run: Run | null = null, carry = false) {
   road.fall = 0;
   enable();
   cancelEndSound();
   (document.activeElement as HTMLElement | null)?.blur?.();
   road.reset();
   resetFighters?.();
-  d.start();
+  d.start(run, carry);
   d.story = road.active;
   d.askView = road.active && road.index === 0 && settings.storySide === null;
   d.chapter = road.active ? road.index : 2;
@@ -97,6 +100,7 @@ function journey(index = 0) {
 }
 function proceed() {
   road.reset();
+  if (d.run) return start(nextRound(d), true);
   if (!road.active) return start();
   if (!d.hp) {
     const attempts = d.retries + 1;
@@ -143,6 +147,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     shadow = shadowTexture(),
     player = fighter(arena, false, shadow),
     guardian = fighter(arena, true, shadow);
+  let shrine: ReturnType<typeof sanctuary> | undefined;
   const titlePose = new Duel();
   const replay = new Replay(player.root, guardian.root);
   function resize() {
@@ -213,7 +218,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     }
     music?.update(
       elapsed,
-      road.active ? road.index : -1,
+      road.active ? road.index : d.run ? 2 : -1,
       d.phase === "fight",
       d.phase === "fight" ||
         d.phase === "travel" ||
@@ -311,16 +316,22 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     const stage = road.active ? road.chapter.z : 0;
     arena.position.z = walking ? road.z : stage;
     const title = d.phase === "menu" && !preview;
-    drift(
-      elapsed,
-      arena.position.z,
-      walking && !road.cinematic ? stage : undefined,
-      road.active ? road.index : -1,
-      road.active && road.index === 1 && settings.shake
-        ? Math.max(0, 1 - 4 * Math.abs((elapsed % 9) - 1.3))
-        : 0,
-      title,
-    );
+    if (d.run)
+      shrine ??= sanctuary(renderer.extensions.has("EXT_color_buffer_float"));
+    const environment = d.run && shrine ? shrine.scene : scene;
+    if (arena.parent !== environment) environment.add(arena);
+    if (d.run) shrine!.animate(elapsed);
+    else
+      drift(
+        elapsed,
+        arena.position.z,
+        walking && !road.cinematic ? stage : undefined,
+        road.active ? road.index : -1,
+        road.active && road.index === 1 && settings.shake
+          ? Math.max(0, 1 - 4 * Math.abs((elapsed % 9) - 1.3))
+          : 0,
+        title,
+      );
     replay.restore();
     player.root.visible = true;
     player.animate(
@@ -378,6 +389,10 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       0,
       "YXZ",
     );
+    if (d.run && !view.side) {
+      cam.position.y -= 0.23 * follow;
+      cam.rotation.x += 0.075 * follow;
+    }
     if (preview) {
       cam.position.set(
         -0.69 - 1.48 * cam.aspect * Math.tan((cam.fov * Math.PI) / 360),
@@ -536,7 +551,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     cam.layers.set(0);
     cam.layers.enable(1);
     if (d.phase === "view") captureViews(renderer, scene, arena, cam, stage);
-    renderer.render(scene, cam);
+    renderer.render(environment, cam);
     let totalCalls = renderer.info.render.calls;
     let totalTriangles = renderer.info.render.triangles;
     if (view.inset && d.phase === "fight") {
@@ -557,7 +572,8 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
         renderer.setViewport(left, bottom, width, height);
         renderer.setScissorTest(true);
         try {
-          renderer.render(scene, eyes);
+          if (shrine) shrine.mirror.visible = false;
+          renderer.render(environment, eyes);
         } finally {
           renderer.setScissorTest(false);
           renderer.setViewport(0, 0, innerWidth, innerHeight);
@@ -636,11 +652,13 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     window.removeEventListener("resize", resize);
     window.removeEventListener("pointermove", moveTitle);
     renderer.setAnimationLoop(null);
+    shrine?.mirror.dispose();
     renderer.dispose();
     resetFighters = undefined;
   };
 }
 function App() {
+  const [quick, setQuick] = useState(false);
   const [camera, setCamera] = useState(false);
   const [controllers, setControllers] = useState(false);
   const [character, setCharacter] = useState(false);
@@ -659,9 +677,34 @@ function App() {
   function chooseControls() {
     setStorySetup("choice");
   }
+  function home() {
+    const keep = (!!d.run || quick) && motion.sensors.some((s) => s.connected);
+    road.active = false;
+    d.leaveRun();
+    d.phase = "menu";
+    cancelEndSound();
+    setQuick(false);
+    setHelp(false);
+    leave();
+    if (keep) setControllers(true);
+    update();
+  }
+  function restartRun() {
+    d.leaveRun();
+    cancelEndSound();
+    setQuick(true);
+    setCharacter(false);
+    clearMotion();
+    blocking = false;
+    update();
+  }
   function backFromSetup() {
     if (camera) {
       setCamera(false);
+      return;
+    }
+    if (quick) {
+      setCharacter(false);
       return;
     }
     leave();
@@ -671,6 +714,7 @@ function App() {
     setStorySetup(null);
     setCharacter(false);
     setControllers(true);
+    if (quick) return;
     if (chapter === 0) train(true);
     else journey(chapter);
   }
@@ -690,8 +734,9 @@ function App() {
     [error, setError] = useState(false);
   const phase = d.phase;
   useEffect(() => {
-    motion.practice = (character || camera || lesson) && phase === "menu";
-  }, [character, camera, phase, lesson]);
+    motion.practice =
+      (character || (camera && !quick) || lesson) && phase === "menu";
+  }, [character, camera, phase, lesson, quick]);
   useEffect(() => {
     debugOverlay = debug;
   }, [debug]);
@@ -724,6 +769,10 @@ function App() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.repeat || error || d.phase === "view") return;
+      if (quick && !character) {
+        if (e.code === "Escape") home();
+        return;
+      }
       if (e.code === "KeyV" && d.phase === "fight") {
         chooseView(!view.side);
         update();
@@ -824,13 +873,63 @@ function App() {
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", up);
     };
-  }, [help, camera, error, character, storySetup, controllers, panel, lesson]);
+  }, [
+    help,
+    camera,
+    error,
+    character,
+    storySetup,
+    controllers,
+    panel,
+    lesson,
+    quick,
+  ]);
   const menu = d.phase === "menu",
     end = d.phase === "end" && road.fall >= finishLength(),
     paused = d.phase === "paused";
   return (
     <>
       <canvas aria-label="Shrine duel" />
+      {controllers && (
+        <div hidden data-commands="">
+          {paused && (
+            <button
+              data-remote={settings.feed ? "Hide feed" : "Show feed"}
+              onClick={() => {
+                save({ feed: !settings.feed });
+                update();
+              }}
+            />
+          )}
+          {(phase === "fight" || phase === "travel") && (
+            <button
+              data-remote="Pause"
+              onClick={() => {
+                pause();
+                update();
+              }}
+            />
+          )}
+          {phase === "fight" && (
+            <button
+              data-remote="Switch view"
+              onClick={() => {
+                chooseView(!view.side);
+                update();
+              }}
+            />
+          )}
+          {phase === "travel" && road.cinematic && (
+            <button
+              data-remote="Skip intro"
+              onClick={() => {
+                road.clock = 6;
+                update();
+              }}
+            />
+          )}
+        </div>
+      )}
       <div
         id="pov"
         style={{
@@ -891,6 +990,23 @@ function App() {
           </>
         ))}
 
+      {quick && !character && (
+        <DifficultyCards
+          paired={controllers}
+          back={home}
+          pair={() => {
+            setCharacter(true);
+            setControllers(true);
+          }}
+          choose={(tier) => {
+            setQuick(false);
+            view.side = false;
+            road.active = false;
+            start(opening(tier));
+            update();
+          }}
+        />
+      )}
       {menu && storySetup === "choice" && (
         <ControlChoice
           chapter={chapter}
@@ -923,8 +1039,9 @@ function App() {
       )}
       {((character && menu) || controllers) && (
         <Character
-          game={menu ? practice : d}
-          setup={menu && !camera && !lesson}
+          game={menu && (character || lesson) ? practice : d}
+          quick={quick}
+          setup={menu && character && !camera && !lesson}
           story={storySetup === "motion"}
           close={backFromSetup}
           webcam={() => {
@@ -937,6 +1054,7 @@ function App() {
       {camera && (
         <div
           hidden={
+            (quick && !character) ||
             paused ||
             phase === "view" ||
             phase === "end" ||
@@ -944,6 +1062,7 @@ function App() {
           }
         >
           <Camera
+            quick={quick}
             game={menu ? practice : d}
             setup={menu && !lesson}
             debug={debug}
@@ -962,16 +1081,21 @@ function App() {
         !lesson &&
         !camera &&
         !character &&
-        !storySetup && (
+        !storySetup &&
+        !quick && (
           <Title
             begin={(i) => {
               select(i);
               chooseControls();
             }}
-            duel={start}
+            duel={() => {
+              enable();
+              setQuick(true);
+            }}
             motion={() => setCharacter(true)}
             show={() => {
               enable();
+              setControllers(false);
               open("Lab");
             }}
             help={() => setHelp(true)}
@@ -1003,16 +1127,25 @@ function App() {
               ),
             )}
           </header>
+          {d.run && (
+            <div className="run-hud">
+              {d.run.tier}　·　Duel {d.run.wins + 1}　/　{d.run.wins}{" "}
+              {d.run.wins === 1 ? "win" : "wins"}　·　
+              {d.run.score.toLocaleString("en-US")} pts
+            </div>
+          )}
           <div className="warning">
             {d.phase === "intro"
               ? road.active
                 ? road.chapter.foe
-                : "Shrine duel"
+                : "Crimson Sanctuary"
               : d.next < 0.67
                 ? "Incoming · " +
                   (d.enemySide === 1 ? "lean left" : "lean right")
                 : d.fade > 0
-                  ? d.notice
+                  ? d.notice === "Guarded" && d.rules?.chip
+                    ? "Guarded · −" + d.rules.chip + " HP"
+                    : d.notice
                   : d.guard
                     ? "Guard"
                     : ""}
@@ -1084,6 +1217,7 @@ function App() {
             </strong>
           )}
           <button
+            data-remote="Skip replay"
             onClick={() => {
               road.fall = replayEnd;
               update();
@@ -1093,7 +1227,19 @@ function App() {
           </button>
         </div>
       )}
-      {(paused || end || help || error) && (
+      {end && d.run && (
+        <QuickReport
+          d={d}
+          chime={tone}
+          next={() => {
+            proceed();
+            update();
+          }}
+          restart={restartRun}
+          home={home}
+        />
+      )}
+      {(paused || (end && !d.run) || help || error) && (
         <section>
           <article>
             <small>
@@ -1122,11 +1268,22 @@ function App() {
             </h2>
             {paused && (
               <div className="views">
+                {d.run && (
+                  <small>
+                    {d.run.tier} · Duel {d.run.wins + 1} ·{" "}
+                    {d.rules?.chip
+                      ? "Guard costs " +
+                        d.rules.chip +
+                        " HP. Perfect guards and evasions are safe."
+                      : "Guard, then counter."}
+                  </small>
+                )}
                 <small>Camera</small>
                 <div>
                   {["Shoulder view", "Side view (2D)"].map((label, i) => (
                     <button
                       key={label}
+                      data-remote={i ? "Side view" : "Shoulder view"}
                       aria-pressed={view.side === !!i}
                       onClick={() => {
                         chooseView(!!i);
@@ -1138,6 +1295,7 @@ function App() {
                   ))}
                 </div>
                 <button
+                  data-remote="Toggle inset"
                   aria-pressed={view.inset}
                   onClick={() => {
                     view.inset = !view.inset;
@@ -1214,6 +1372,15 @@ function App() {
             {!error && (
               <>
                 <button
+                  data-remote={
+                    paused
+                      ? "Resume"
+                      : end && road.active && d.hp && road.index === 2
+                        ? "Return home"
+                        : end && !d.hp
+                          ? "Retry duel"
+                          : "Continue"
+                  }
                   className="brush"
                   onClick={() => {
                     setHelp(false);
@@ -1237,20 +1404,12 @@ function App() {
                         : "Rematch"
                       : "Begin story"}
                 </button>
-                <button
-                  onClick={() => {
-                    road.active = false;
-                    leave();
-                    cancelEndSound();
-                    setHelp(false);
-                    setControllers(false);
-                    setCamera(false);
-                    setCharacter(false);
-                    blocking = false;
-                    d.phase = "menu";
-                    update();
-                  }}
-                >
+                {paused && d.run && (
+                  <button data-remote="Restart run" onClick={restartRun}>
+                    Restart run
+                  </button>
+                )}
+                <button data-remote="Main menu" onClick={home}>
                   Main menu
                 </button>
               </>
@@ -1264,7 +1423,8 @@ function App() {
         !camera &&
         !character &&
         !help &&
-        !storySetup && (
+        !storySetup &&
+        !quick && (
           <footer>
             <span>◆　Shrine forest</span>
             <button

@@ -95,6 +95,7 @@ export function ViewChoice({ choose }: { choose: (side: boolean) => void }) {
           {["Shoulder view", "Side view"].map((name, i) => (
             <button
               key={name}
+              data-remote={name}
               onClick={() => choose(i === 1)}
               aria-label={name}
             >

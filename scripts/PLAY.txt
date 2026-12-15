@@ -6,7 +6,9 @@ The game opens fullscreen. Press F11 to switch between fullscreen and windowed p
 Only the top-level EXE is required. It restores missing game files on launch.
 If the bundled renderer fails, the launcher tries Microsoft Edge in app mode.
 Choose Begin Story, then 1 for Keyboard / Mouse or 2 for BodyCam / Phone
-Controllers. Quick Duel goes straight to combat.
+Controllers. Quick Duel opens a difficulty selection. Pick Pair phones / camera
+for motion controls. Fight until one health bar empties. Next duel keeps
+your score and the rival's memory. Restart run or Main menu clears both.
 Enter skips a chapter opening. Follow the gold diamond with WASD or hold
 the mouse button and steer left or right. Press Esc to pause or change view.
 

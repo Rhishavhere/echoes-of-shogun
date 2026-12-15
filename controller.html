@@ -97,8 +97,63 @@
       >
       <span id="cue"></span>
     </div>
+    <div id="health" hidden></div>
+    <nav id="actions" aria-label="Game controls"></nav>
     <div id="pad"><i></i>WALK</div>
     <style>
+      #actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 9px;
+        margin: 8px 0 16px;
+      }
+      #actions:empty {
+        display: none;
+      }
+      #actions button {
+        margin: 0;
+        min-height: 48px;
+        padding: 12px 4px;
+        touch-action: manipulation;
+        color: #ffdda7;
+        font-size: 12px;
+        background: #0b1823a8;
+        border: 1px solid #efc68763;
+      }
+      #actions .primary,
+      #actions .tier {
+        grid-column: 1/-1;
+        font-size: 14px;
+      }
+      #actions .primary {
+        background: linear-gradient(110deg, #8f271c, #c53e2b);
+        border-color: #e18054;
+        color: white;
+      }
+      #actions button:active {
+        background: #bc5634;
+        transform: scale(0.98);
+      }
+      #health {
+        margin: 10px 0 16px;
+        color: #f9d294;
+        font: 600 13px system-ui;
+        letter-spacing: 0.05em;
+      }
+      body.remote #pad {
+        display: none;
+      }
+      body.remote.ready #note {
+        display: none;
+      }
+      body.remote h1 {
+        font-size: 32px;
+        margin: 9px 0;
+      }
+      body.remote main > button {
+        margin: 10px auto;
+        padding: 12px;
+      }
       #pad {
         position: relative;
         margin: 14px auto 0;
@@ -284,6 +339,9 @@
       clearFeedback();
       enabled = false;
       button.disabled = true;
+      document.querySelector("#actions").replaceChildren();
+      document.querySelector("#health").hidden = true;
+      document.body.classList.remove("ready");
       state.textContent = "Disconnected";
       note.textContent = "Return to Character and scan a fresh code.";
       output.textContent = "";
@@ -294,11 +352,61 @@
       calibrating = true;
       still = 0;
       epochStart = performance.now();
+      document.body.classList.remove("ready");
       state.textContent = "Hold still";
       note.textContent = "Keep the screen facing you in your neutral pose.";
       button.textContent = "Recenter";
     }
+    const actions = document.querySelector("#actions"),
+      health = document.querySelector("#health");
     ws.onmessage = ({ data }) => {
+      if (data.startsWith("hud:")) {
+        const [hp, enemy, level] = data.slice(4).split(",").map(Number);
+        health.hidden = data === "hud:";
+        health.textContent =
+          (level ? "Duel " + level + "　·　" : "") +
+          "You " +
+          hp +
+          "　/　Rival " +
+          enemy;
+        return;
+      }
+      if (data.startsWith("menu:")) {
+        const [, version, payload] = data.split(":");
+        const names = payload ? payload.split("|") : [];
+        const travel =
+          names.includes("Pause") && !names.includes("Switch view");
+        document.body.classList.toggle("remote", !travel);
+        if (!travel) release();
+        actions.replaceChildren();
+        names.forEach((name, i) => {
+          const option = document.createElement("button");
+          option.textContent = name;
+          if (
+            [
+              "Next duel",
+              "Retry duel",
+              "Choose difficulty",
+              "Begin journey",
+              "Continue",
+              "Quick duel",
+              "Begin story",
+              "Resume",
+              "Skip replay",
+            ].includes(name)
+          )
+            option.className = "primary";
+          else if (["Easy", "Medium", "Hard"].includes(name))
+            option.className = "tier";
+          option.onclick = () => {
+            if (ws.readyState !== 1) return;
+            if (haptics.checked) buzz(12);
+            ws.send(JSON.stringify({ tap: version + ":" + i }));
+          };
+          actions.append(option);
+        });
+        return;
+      }
       if (!enabled) return;
       if (data === "center") calibrate();
       else feedback(data);
@@ -459,6 +567,7 @@
       if ((now - orientAt > 500 && !motionFresh) || !orientation) {
         if (diagnostics) diagnostics.staleSensorSkips++;
         if (now - epochStart > 1800) {
+          document.body.classList.remove("ready");
           state.textContent = "Waiting for sensors";
           note.textContent =
             "Check motion permissions and keep this page visible. Move slightly, then recenter.";
@@ -487,6 +596,7 @@
         return;
       }
       previous = Math.max(orientAt, moveAt);
+      document.body.classList.add("ready");
       state.textContent = m.linear ? "Motion live" : "Orientation only";
       output.textContent =
         "Tilt " +

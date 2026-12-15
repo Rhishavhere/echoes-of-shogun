@@ -96,7 +96,7 @@ export function Lesson({
           {done[i] ? "✓" : "◇"}　{line}
         </p>
       ))}
-      <button className="brush" onClick={begin}>
+      <button data-remote="Begin journey" className="brush" onClick={begin}>
         {done.every(Boolean) ? "Begin journey" : "Skip training"}
       </button>
       {motion.sensors.some((s) => s.connected) && settings.feed && (
