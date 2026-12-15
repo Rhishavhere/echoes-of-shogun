@@ -20,8 +20,9 @@ const bundled = process.env.SHOGUN_DESKTOP === "1";
 const host = bundled
   ? (addresses[0] ?? "127.0.0.1")
   : (process.argv[2] ?? addresses[0]);
-const pcPort = bundled ? 4283 : 4193,
-  phonePort = bundled ? 4282 : 4192;
+const selfTest = bundled && process.env.SHOGUN_SELF_TEST === "1";
+const pcPort = selfTest ? 4583 : bundled ? 4283 : 4193,
+  phonePort = selfTest ? 4582 : bundled ? 4282 : 4192;
 const diagnostics = process.env.MOTION_DEBUG === "1";
 if (!addresses.includes(host) && host !== "127.0.0.1")
   throw Error(

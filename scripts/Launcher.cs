@@ -62,6 +62,7 @@ class Game {
     try{
       Directory.CreateDirectory(data);
       Prepare(verify);
+      if(verify)Environment.SetEnvironmentVariable("SHOGUN_SELF_TEST","1");
       var ready=new ManualResetEvent(false);
       bool serving=false;
       relay=Start(runtime,"phones.mjs",true,true);
@@ -79,7 +80,7 @@ class Game {
         if(!online)throw new Exception("Relay failed");
         using(var web=new System.Net.WebClient()){
           web.Proxy=null;
-          if(!web.DownloadString("http://127.0.0.1:4283/").Contains("hand-relay"))throw new Exception("Game page unavailable");
+          if(!web.DownloadString("http://127.0.0.1:4583/").Contains("hand-relay"))throw new Exception("Game page unavailable");
         }
         return;
       }
@@ -90,7 +91,6 @@ class Game {
       }
       try{worker=Start(Path.Combine(game,"python","python.exe"),"-B -u vision/openvino_worker.py --device INTEL_CPU --port 4284",true);}
       catch(Exception e){File.WriteAllText(Path.Combine(data,"vision.log"),e.Message);}
-      if(!ready.WaitOne(18000)||relay.HasExited)throw new Exception("Local game service could not start. Close any other copy and try again.");
       var ui=Start(runtime,"--user-data-dir=\""+data+"\"",false);
       ui.WaitForExit();
       if(ui.ExitCode!=0){

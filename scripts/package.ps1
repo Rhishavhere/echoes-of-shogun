@@ -1,3 +1,4 @@
+param([string]$OutputDir="dist")
 $ErrorActionPreference="Stop"
 Set-Location "$PSScriptRoot\.."
 $release="$PWD\.runtime\Release\Echoes"
@@ -30,12 +31,12 @@ if($LASTEXITCODE){throw 'Inference failed'}
 foreach($mod in @('node-forge','ws','qrcode-terminal')){Copy-Tree "node_modules\$mod" "$root\node_modules\$mod"}
 Copy-Item src\packet.mjs,src\relay-coalescer.mjs "$root\src"
 Copy-Item desktop.cjs,phones.mjs,tls.mjs,controller.html $root
-Copy-Item dist\Shrine-Duel.html "$root\dist"
+Copy-Item "$OutputDir\Shrine-Duel.html" "$root\dist"
 '{"name":"echoes-of-the-shogun","productName":"Echoes of the Shogun","version":"1.0.0","main":"desktop.cjs","type":"module"}' | Set-Content "$root\package.json" -Encoding ascii
 python scripts/bundle-engine.py
 if($LASTEXITCODE){throw "Engine packaging failed"}
-$exe="$PWD\dist\Echoes of the Shogun.exe"
+$exe="$PWD\$OutputDir\Echoes of the Shogun.exe"
 & C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /platform:x64 /win32icon:scripts\crest.ico /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/resource:$PWD\.runtime\engine.zip,engine.zip" "/out:$exe" scripts\Launcher.cs
 if($LASTEXITCODE){throw "Launcher build failed"}
 if($env:SKIP_ARCHIVE){exit 0}
-Compress-Archive -LiteralPath $exe,"$PWD\scripts\PLAY.txt" -DestinationPath dist\Echoes-Windows-x64.zip -CompressionLevel NoCompression -Force
+Compress-Archive -LiteralPath $exe,"$PWD\scripts\PLAY.txt" -DestinationPath "$OutputDir\Echoes-Windows-x64.zip" -CompressionLevel NoCompression -Force
