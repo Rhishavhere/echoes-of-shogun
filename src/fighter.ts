@@ -1,5 +1,10 @@
 import * as T from "three";
-import { solveArm, type Hand, type Pair } from "./hands.ts";
+import {
+  ARM_SMOOTHING_RATE,
+  solveArm,
+  type Hand,
+  type Pair,
+} from "./hands.ts";
 import type { Duel } from "./duel";
 export function shadowTexture() {
   const shade = document.createElement("canvas");
@@ -252,6 +257,19 @@ export function fighter(
     foot.scale.set(0.24, 0.36, 1);
     root.add(foot);
   }
+  const shield = new T.Mesh(
+    new T.TorusGeometry(0.24, 0.018, 8, 28, Math.PI * 1.15),
+    new T.MeshBasicMaterial({
+      color: rival ? 0xffb347 : 0x7dd3fc,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    }),
+  );
+  shield.position.set(0, 0.43, 0.34);
+  shield.rotation.set(0.25, 0, -Math.PI * 0.075);
+  shield.visible = false;
+  body.add(shield);
   // Only the active arms should be visible from inside the player rig.
   if (!rival) {
     root.traverse((node) => node.layers.set(1));
@@ -279,7 +297,7 @@ export function fighter(
       },
       dt = 1 / 60,
     ) {
-      const blend = 1 - Math.exp(-dt * 22);
+      const blend = 1 - Math.exp(-dt * ARM_SMOOTHING_RATE);
       lean += ((control?.lean ?? 0) - lean) * blend;
       drop += ((control?.drop ?? 0) - drop) * blend;
       // Follow measured reach independently of the combat cooldown.
@@ -287,32 +305,59 @@ export function fighter(
         ? Math.max(...control.hands.map((h) => h?.z ?? 0))
         : 0;
       advance += (T.MathUtils.smoothstep(reach, 0.46, 0.68) - advance) * blend;
+      const playerStrike =
+        control?.free || d.attack <= 0
+          ? 0
+          : d.attack > 0.44
+            ? 0
+            : Math.pow(
+                Math.max(0, 1 - Math.abs(d.attack - 0.33) / 0.165),
+                0.72,
+              );
+      const playerChamber =
+        !control?.free && d.attack > 0.44
+          ? Math.sin(((0.58 - d.attack) / 0.14) * Math.PI)
+          : 0;
       const strike = rival
         ? Math.max(
             0,
-            1 - Math.abs(d.next - 0.008) / 0.21,
-            d.beat > 0 && d.next > 1.4
-              ? 1 - ([2.2, 1.75, 2.45, 1.9][(d.beat - 1) % 4] - d.next) / 0.28
+            1 - Math.abs(d.next - 0.008) / 0.22,
+            d.beat > 0 && d.next > 1.1
+              ? 1 -
+                  Math.min(1, Math.max(0, (1.6 - (d.next - 0.3)) / 0.28)) * 0
+              : 0,
+            d.beat > 0 && d.next > 1.0 && d.fade > 0.35
+              ? (d.fade - 0.35) / 0.28
               : 0,
           )
-        : control?.free
-          ? 0
-          : Math.max(0, 1 - Math.abs(d.attack - 0.33) / 0.195);
-      const wind = rival ? Math.max(0, 1 - Math.abs(d.next - 0.38) / 0.36) : 0;
+        : playerStrike;
+      const wind = rival
+        ? Math.max(0, 1 - Math.abs(d.next - 0.38) / 0.34)
+        : playerChamber;
       const slip = rival
         ? 0
         : Math.sin((Math.max(0, d.evade) * Math.PI) / 0.68);
       const hit = Math.max(0, rival ? d.recoil : d.hurt);
-      const side = rival
-        ? (d.beat - Number(d.next > 1.4 && d.beat > 0)) % 2
-          ? 1
-          : -1
-        : -d.side;
+      const side = rival ? d.enemySide : -d.side;
       const guard = rival
-        ? !!d.cover && d.attack < 0.43
+        ? (!!d.cover && d.attack < 0.48) ||
+          (d.notice === "Deflected" && d.fade > 0.25)
         : d.guard && !control?.free;
+      const anyGuard = rival ? guard : d.guard;
+      shield.visible = mix > 0.5 && (anyGuard || (rival && d.notice === "Deflected" && d.fade > 0.25) || (!rival && d.notice === "Guarded" && d.fade > 0.25));
+      if (shield.visible) {
+        const blockFlash =
+          (rival && d.notice === "Deflected" && d.fade > 0.25) ||
+          (!rival && d.notice === "Guarded" && d.fade > 0.25);
+        const shieldScale = blockFlash ? 1.18 : 1 + 0.04 * Math.sin(t * 8);
+        shield.scale.setScalar(shieldScale);
+        (shield.material as T.MeshBasicMaterial).opacity = blockFlash
+          ? 0.92
+          : 0.55;
+      }
       root.position.set(
-        (rival ? 1 : -1) * (0.82 - 0.52 * strike - advance * 0.46 + hit * 0.3) +
+        (rival ? 1 : -1) *
+          (0.82 - 0.58 * strike - advance * 0.46 + hit * 0.36) +
           (1 - mix) * 0.19,
         0,
         (rival ? -2.5 : 0.98) * (1 - mix) + slip * d.direction * 0.48,
@@ -322,26 +367,39 @@ export function fighter(
       body.position.y =
         0.86 +
         0.017 * Math.sin(3 * t + Number(rival)) -
+        (anyGuard ? 0.065 : 0) -
         Math.max(0.19 * drop, (d.direction === 0 ? 0.28 : 0.18) * slip);
+      const isRightCross = side === -1;
       body.rotation.set(
         0.08 +
+          (anyGuard ? 0.14 : 0) +
           Math.max(drop, d.direction === 0 ? slip : 0) * 0.34 +
-          strike * 0.32 +
+          strike * (isRightCross ? 0.38 : 0.3) +
           advance * 0.14 -
-          hit * 1.65 -
-          wind * 0.24,
-        -side * strike * 0.33 + side * wind * 0.5,
+          hit * 1.85 -
+          wind * 0.28,
+        -side * strike * (isRightCross ? 0.46 : 0.34) + side * wind * 0.55,
         0.02 * Math.sin(t * 2) + slip * d.direction * 0.18 + lean * 0.25,
       );
       arms.forEach(({ arm, fore, s }, index) => {
         const reach = side === s ? strike : 0;
+        const chamber = side === s ? wind : 0;
+        const offGuard = guard || (side !== s && strike > 0.1);
         arm.rotation.set(
-          -0.19 - mix * 0.44 - reach * 0.91 - (guard ? 0.49 : 0) + wind * 0.55,
-          0,
-          s * (0.23 - 0.33 * mix - 0.22 * reach - (guard ? 0.2 : 0)),
+          -0.19 -
+            mix * 0.44 -
+            reach * (isRightCross ? 1.02 : 1.12) -
+            (offGuard ? 0.68 : 0) +
+            chamber * 0.72,
+          reach * s * (isRightCross ? 0.22 : 0.06),
+          s * (0.23 - 0.33 * mix - 0.26 * reach - (offGuard ? 0.28 : 0)),
         );
         fore.rotation.x =
-          -0.23 - mix * 1.35 + reach * 1.48 - (guard ? 0.32 : 0);
+          -0.23 -
+          mix * 1.35 +
+          reach * 1.56 -
+          (offGuard ? 0.46 : 0) -
+          chamber * 0.35;
         const tracked = control?.hands[s === 1 ? 0 : 1],
           state = smooth[index];
         state.weight += ((tracked ? 1 : 0) - state.weight) * blend;

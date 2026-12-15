@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { performance } from "node:perf_hooks";
 import QRCode from "qrcode-terminal/vendor/QRCode/index.js";
 import levels from "qrcode-terminal/vendor/QRCode/QRErrorCorrectLevel.js";
 
@@ -16,6 +17,7 @@ const addresses = Object.values(networkInterfaces())
   )
   .map((n) => n.address);
 const host = process.argv[2] ?? addresses[0];
+const diagnostics = process.env.MOTION_DEBUG === "1";
 if (!addresses.includes(host) && host !== "127.0.0.1")
   throw Error(
     "Join a private Wi-Fi network and select its local IPv4 address.",
@@ -48,19 +50,36 @@ const game = readFileSync("dist/Shrine-Duel.html", "utf8");
 const mobile = readFileSync("controller.html", "utf8");
 import { credentials } from "./tls.mjs";
 import { validSample } from "./src/packet.mjs";
+import { createRelayCoalescer } from "./src/relay-coalescer.mjs";
 const origin = "https://" + host + ":4192";
 const local = "http://127.0.0.1:4193";
 const hub = new WebSocketServer({ noServer: true, maxPayload: 256 });
 const roles = ["left", "right"];
 let desktop;
 const slots = [{}, {}];
+const relayStats = diagnostics
+  ? roles.map(() => ({
+      forwarded: 0,
+      heartbeats: 0,
+      malformed: 0,
+      invalid: 0,
+      stale: 0,
+      rateCapped: 0,
+      lastReceiveAt: 0,
+      maxReceiveIntervalMs: 0,
+      lastPhoneIntervalMs: 0,
+      totalRelayMs: 0,
+      maxRelayMs: 0,
+    }))
+  : null;
 function send(o) {
   if (desktop?.readyState === 1) desktop.send(JSON.stringify(o));
 }
 function invite(i) {
   const token = randomBytes(16).toString("hex");
   slots[i] = { token, expires: Date.now() + 120000 };
-  const svg = qr(origin + "/" + roles[i] + "#" + token);
+  const debugQuery = diagnostics ? "?motionDebug=1" : "";
+  const svg = qr(origin + "/" + roles[i] + debugQuery + "#" + token);
   send({
     i,
     code: "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64"),
@@ -85,7 +104,7 @@ const serve = (req, res) =>
     req,
     res,
     req.headers.host === host + ":4192" &&
-      roles.some((r) => req.url === "/" + r)
+      roles.some((r) => req.url.split("?")[0] === "/" + r)
       ? mobile
       : null,
   );
@@ -97,7 +116,10 @@ const pc = createServer((req, res) =>
     req.url === "/" && req.headers.host === "127.0.0.1:4193"
       ? game.replace(
           "<head>",
-          '<head><meta name="hand-relay" content="enabled">',
+          '<head><meta name="hand-relay" content="enabled">' +
+            (diagnostics
+              ? '<meta name="motion-debug" content="enabled">'
+              : ""),
         )
       : null,
   ),
@@ -144,35 +166,80 @@ phone.on("upgrade", (req, socket, head) => {
     slot.token = null;
     slot.ws = ws;
     slot.last = Date.now();
+    slot.coalescer?.clear();
+    let prevSampleTime;
+    const coalescer = createRelayCoalescer({
+      minIntervalMs: 10,
+      onCoalesce: () => {
+        if (diagnostics) relayStats[i].rateCapped++;
+      },
+      onForward: (values, receivedAt) => {
+        if (slot !== slots[i] || ws.readyState !== 1) return;
+        const stats = diagnostics ? relayStats[i] : null;
+        if (diagnostics) {
+          const receiveInterval = stats.lastReceiveAt
+            ? receivedAt - stats.lastReceiveAt
+            : 0;
+          stats.lastPhoneIntervalMs =
+            prevSampleTime === undefined ? 0 : values[1] - prevSampleTime;
+          stats.maxReceiveIntervalMs = Math.max(
+            stats.maxReceiveIntervalMs,
+            receiveInterval,
+          );
+          stats.lastReceiveAt = receivedAt;
+        }
+        prevSampleTime = values[1];
+        slot.last = Date.now();
+        if (diagnostics) {
+          const forwardedAt = performance.now();
+          const relayMs = forwardedAt - receivedAt;
+          stats.forwarded++;
+          stats.totalRelayMs += relayMs;
+          stats.maxRelayMs = Math.max(stats.maxRelayMs, relayMs);
+          send({ i, values, relayDiag: { receivedAt, forwardedAt } });
+        } else send({ i, values });
+      },
+    });
+    slot.coalescer = coalescer;
+    if (diagnostics) {
+      relayStats[i].lastReceiveAt = 0;
+      relayStats[i].maxReceiveIntervalMs = 0;
+      relayStats[i].lastPhoneIntervalMs = 0;
+    }
     send({ i, connected: true });
-    ws.on("error", () => ws.terminate());
+    ws.on("error", () => {
+      coalescer.clear();
+      ws.terminate();
+    });
     ws.on("message", (data, binary) => {
+      const receivedAt = diagnostics ? performance.now() : 0;
+      const stats = diagnostics ? relayStats[i] : null;
       if (slot !== slots[i]) return;
       let values;
       try {
         values = JSON.parse(data.toString());
       } catch {
+        if (diagnostics) stats.malformed++;
         ws.close(1008);
         return;
       }
       if (!binary && Array.isArray(values) && values.length === 0) {
         slot.last = Date.now();
+        if (diagnostics) stats.heartbeats++;
         return;
       }
       if (binary || !validSample(values)) {
+        if (diagnostics) stats.invalid++;
         ws.close(1008);
         return;
       }
-      if (values[1] <= (slot.time ?? -1) || values[0] < (slot.epoch ?? 0))
-        return;
-      const now = Date.now();
-      if (now - (slot.sent ?? 0) < 10) return;
-      slot.last = slot.sent = now;
-      slot.time = values[1];
-      slot.epoch = values[0];
-      send({ i, values });
+      const status = coalescer.push(values, receivedAt);
+      if (status === "stale") {
+        if (diagnostics) stats.stale++;
+      }
     });
     ws.on("close", () => {
+      coalescer.clear();
       if (desktop && slot === slots[i]) invite(i);
     });
   });
@@ -190,6 +257,38 @@ for (const s of [pc, phone])
     console.error(e.message);
     process.exit(1);
   });
+if (diagnostics)
+  setInterval(() => {
+    relayStats.forEach((stats, i) => {
+      console.info("[motion:relay]", {
+        hand: roles[i],
+        forwarded: stats.forwarded,
+        phoneSampleIntervalMs: Number(stats.lastPhoneIntervalMs.toFixed(1)),
+        maxPcReceiveIntervalMs: Number(stats.maxReceiveIntervalMs.toFixed(1)),
+        meanRelayHandlingMs: stats.forwarded
+          ? Number((stats.totalRelayMs / stats.forwarded).toFixed(3))
+          : 0,
+        maxRelayHandlingMs: Number(stats.maxRelayMs.toFixed(3)),
+        heartbeats: stats.heartbeats,
+        malformed: stats.malformed,
+        invalid: stats.invalid,
+        outOfOrder: stats.stale,
+        rateCapped: stats.rateCapped,
+      });
+      Object.assign(stats, {
+        forwarded: 0,
+        heartbeats: 0,
+        malformed: 0,
+        invalid: 0,
+        stale: 0,
+        rateCapped: 0,
+        maxReceiveIntervalMs: 0,
+        totalRelayMs: 0,
+        maxRelayMs: 0,
+        lastPhoneIntervalMs: 0,
+      });
+    });
+  }, 5000);
 phone.listen(4192, host, () =>
   console.log(
     "Phone controllers",

@@ -1,174 +1,412 @@
-﻿import { useRef, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Duel } from "./duel";
 import { width, height } from "./zones";
-import { CameraMotion, type Movement } from "./tracking";
+import { CameraMotion, type Movement, type TrackingStatus } from "./tracking";
 import { clearMotion, motion } from "./practice";
+import { motionDebug, motionDebugEnabled } from "./motion-debug";
+
+const CAMERA_SAMPLE_INTERVAL_MS = 50;
+const CAMERA_STALL_TIMEOUT_MS = 450;
+const CAMERA_RECENTER_COUNTDOWN_SECONDS = 3;
+
+type CameraDiagnostic = {
+  frameIntervalMs: number;
+  status: TrackingStatus;
+  confidence: number;
+  leftZone: number;
+  rightZone: number;
+  action: Movement;
+  reason: string;
+};
+
+function cameraErrorMessage(error: unknown, stage: "open" | "playback") {
+  if (stage === "playback")
+    return "The camera opened, but its preview could not start. Retry or check whether another app is using the camera.";
+  const name = error instanceof DOMException ? error.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError")
+    return "Camera permission was denied. Allow camera access for this site and use localhost or HTTPS.";
+  if (name === "NotFoundError" || name === "DevicesNotFoundError")
+    return "No camera was found. Connect a camera or choose another input device.";
+  if (name === "NotReadableError" || name === "TrackStartError")
+    return "The camera is in use or unavailable. Close other camera apps, then retry.";
+  if (name === "OverconstrainedError")
+    return "The selected camera could not meet the requested video settings. Choose another camera.";
+  if (name === "AbortError")
+    return "Camera startup was interrupted. Retry, or choose another camera.";
+  if (name === "NotSupportedError")
+    return "This browser does not support camera capture. Use a current browser on localhost or HTTPS.";
+  return "Could not open the camera. Check browser permissions, camera connection, and whether another app is using it.";
+}
+
+function drawCover(context: CanvasRenderingContext2D, video: HTMLVideoElement) {
+  const sourceWidth = video.videoWidth,
+    sourceHeight = video.videoHeight,
+    targetRatio = width / height,
+    sourceRatio = sourceWidth / sourceHeight;
+  let sx = 0,
+    sy = 0,
+    sw = sourceWidth,
+    sh = sourceHeight;
+  if (sourceRatio > targetRatio) {
+    sw = sourceHeight * targetRatio;
+    sx = (sourceWidth - sw) / 2;
+  } else {
+    sh = sourceWidth / targetRatio;
+    sy = (sourceHeight - sh) / 2;
+  }
+  context.setTransform(-1, 0, 0, 1, width, 0);
+  context.drawImage(video, sx, sy, sw, sh, 0, 0, width, height);
+}
 
 export function Camera({
   game,
   close,
   begin,
   setup,
+  debug,
 }: {
   game: Duel;
   close: () => void;
   begin: () => void;
   setup: boolean;
+  debug: boolean;
 }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const sample = useRef<HTMLCanvasElement>(null);
+  const guide = useRef<HTMLDivElement>(null);
+  const calibration = useRef<CameraMotion | null>(null);
+  const latest = useRef<Uint8ClampedArray | null>(null);
+  const videoFaulted = useRef(false);
+  const lastDiagnostic = useRef({ at: 0, key: "" });
+  const lastOverlay = useRef(0);
   const [count, countDown] = useState(0);
+  const [body, track] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const [label, status] = useState("Connecting");
+  const [calibrated, setCalibrated] = useState(false);
+  const [trackingStatus, setTrackingStatus] =
+    useState<TrackingStatus>("uncalibrated");
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [deviceMessage, setDeviceMessage] = useState("");
+  const [selectedDevice, setSelectedDevice] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [diagnostic, setDiagnostic] = useState<CameraDiagnostic | null>(null);
+  const showDiagnostics = debug || motionDebugEnabled;
+
+  function invalidateCalibration(message: string, videoFailure = false) {
+    videoFaulted.current ||= videoFailure;
+    calibration.current = null;
+    latest.current = null;
+    countDown(0);
+    clearMotion();
+    setCalibrated(false);
+    setTrackingStatus("uncalibrated");
+    setReady(false);
+    status(message);
+  }
+
+  function calibrate(frame = latest.current) {
+    if (!frame || cameraError) return;
+    calibration.current = new CameraMotion(frame, body);
+    videoFaulted.current = false;
+    countDown(0);
+    clearMotion();
+    setCalibrated(true);
+    setTrackingStatus("uncalibrated");
+    status("Calibrated · hold still");
+  }
+
   useEffect(() => {
     if (!count) return;
     const timer = setTimeout(() => {
       if (count === 1) calibrate();
-      countDown(count - 1);
+      else countDown(count - 1);
     }, 1000);
     return () => clearTimeout(timer);
   }, [count]);
-  const video = useRef<HTMLVideoElement>(null);
-  const guide = useRef<HTMLDivElement>(null);
-  const calibration = useRef<CameraMotion | null>(null);
-  const latest = useRef<Uint8ClampedArray | null>(null);
-  const [body, track] = useState(false);
-  const [ready, setReady] = useState(false),
-    [failed, fail] = useState(false);
-  const [label, status] = useState("Connecting");
-  const [calibrated, set] = useState(false);
-  function reset() {
-    countDown(0);
-    calibration.current = null;
 
-    clearMotion();
-    set(false);
-    status("Align");
-  }
-  function calibrate() {
-    if (!latest.current || failed) return;
-    clearMotion();
-    calibration.current = new CameraMotion(latest.current, body);
-    set(true);
-  }
   useEffect(() => {
-    let active = true,
-      stream: MediaStream | undefined;
+    let active = true;
+    let stream: MediaStream | undefined;
+    let videoTrack: MediaStreamTrack | undefined;
+    const mediaDevices = navigator.mediaDevices;
+
     function stop() {
-      clearMotion();
-      stream?.getTracks().forEach((t) => t.stop());
+      if (stream) {
+        if (videoTrack) {
+          videoTrack.removeEventListener("mute", onMute);
+          videoTrack.removeEventListener("unmute", onUnmute);
+          videoTrack.removeEventListener("ended", onEnded);
+        }
+        stream.getTracks().forEach((track) => track.stop());
+      }
+      const element = video.current;
+      if (element && element.srcObject === stream) element.srcObject = null;
     }
-    async function open() {
+
+    function onMute() {
+      if (active)
+        invalidateCalibration(
+          "Camera paused · recalibrate when video resumes",
+          true,
+        );
+    }
+
+    function onUnmute() {
+      if (active && videoFaulted.current) status("Video resumed · recalibrate");
+    }
+
+    function onEnded() {
+      if (!active) return;
+      invalidateCalibration("Camera disconnected · reconnect and retry", true);
+      setCameraError(
+        "The camera disconnected. Reconnect it or select another camera, then retry.",
+      );
+    }
+
+    async function refreshDevices() {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: 640, height: 400 },
+        if (!mediaDevices?.enumerateDevices) {
+          if (active) setDeviceMessage("Camera selection is unavailable here.");
+          return;
+        }
+        const found = await mediaDevices.enumerateDevices();
+        if (active) {
+          setDevices(found.filter((device) => device.kind === "videoinput"));
+          setDeviceMessage("");
+        }
+      } catch {
+        if (active)
+          setDeviceMessage(
+            "Camera list unavailable; using the system default.",
+          );
+      }
+    }
+
+    async function open() {
+      setCameraError("");
+      setReady(false);
+      latest.current = null;
+      status("Connecting");
+      try {
+        if (!mediaDevices?.getUserMedia)
+          throw new DOMException("Camera API unavailable", "NotSupportedError");
+        const constraints: MediaTrackConstraints = {
+          width: { ideal: 640 },
+          height: { ideal: 400 },
+          ...(selectedDevice ? { deviceId: { exact: selectedDevice } } : {}),
+        };
+        stream = await mediaDevices.getUserMedia({
+          video: constraints,
           audio: false,
         });
         if (!active) {
           stop();
           return;
         }
-        stream.getVideoTracks()[0].onended = () => {
-          if (active) {
-            stop();
-            fail(true);
-          }
-        };
+        videoTrack = stream.getVideoTracks()[0];
+        if (!videoTrack)
+          throw new DOMException("No video track", "NotFoundError");
+        videoTrack.addEventListener("mute", onMute);
+        videoTrack.addEventListener("unmute", onUnmute);
+        videoTrack.addEventListener("ended", onEnded);
         video.current!.srcObject = stream;
-        await video.current!.play();
-      } catch {
+        try {
+          await video.current!.play();
+        } catch {
+          throw new Error("preview playback failed");
+        }
+        await refreshDevices();
+      } catch (error) {
         if (active) {
           stop();
-          fail(true);
+          invalidateCalibration(cameraErrorMessage(error, "open"), true);
+          setCameraError(
+            error instanceof Error &&
+              error.message === "preview playback failed"
+              ? cameraErrorMessage(error, "playback")
+              : cameraErrorMessage(error, "open"),
+          );
         }
       }
     }
+
     void open();
+    mediaDevices?.addEventListener("devicechange", refreshDevices);
     return () => {
       active = false;
+      mediaDevices?.removeEventListener("devicechange", refreshDevices);
       stop();
     };
-  }, []);
+  }, [retry, selectedDevice]);
+
+  useEffect(() => {
+    if (!showDiagnostics) setDiagnostic(null);
+  }, [showDiagnostics]);
+
   useEffect(() => {
     let last = -1,
       changed = performance.now(),
-      sticky = 0,
+      lastFrameAt = 0,
+      stalled = false,
       phase = game.phase;
     const id = setInterval(() => {
-      const v = video.current;
-      const source = (v?.srcObject as MediaStream | null)?.getVideoTracks()[0];
-      if (!v || !source || failed) return;
-      const fresh = v.currentTime !== last;
+      const currentVideo = video.current;
+      const source = (
+        currentVideo?.srcObject as MediaStream | null
+      )?.getVideoTracks()[0];
+      if (!currentVideo || !source || cameraError) return;
+      const now = performance.now();
+      const fresh = currentVideo.currentTime !== last;
+      let frameIntervalMs = 0;
       if (fresh) {
-        changed = performance.now();
-        last = v.currentTime;
+        frameIntervalMs = lastFrameAt ? now - lastFrameAt : 0;
+        lastFrameAt = now;
+        changed = now;
+        last = currentVideo.currentTime;
       }
+      const videoUnavailable =
+        currentVideo.readyState < 2 || source.muted || !source.enabled;
       if (
-        v.readyState < 2 ||
-        source.muted ||
-        !source.enabled ||
-        performance.now() - changed > 450
+        videoUnavailable ||
+        (!fresh && now - changed > CAMERA_STALL_TIMEOUT_MS)
       ) {
-        clearMotion();
-        calibration.current?.reset();
-
-        latest.current = null;
-        setReady(false);
-        status("Waiting for video");
+        if (!stalled) {
+          stalled = true;
+          invalidateCalibration(
+            videoUnavailable
+              ? "Camera paused · recalibrate when video resumes"
+              : "Video stalled · recalibrate when it resumes",
+            true,
+          );
+        }
         return;
       }
+      if (!fresh) return;
+      if (stalled) {
+        stalled = false;
+        status("Video resumed · recalibrate");
+      }
+
+      const canvas = sample.current;
+      const context = canvas?.getContext("2d", { willReadFrequently: true });
+      if (!canvas || !context || !currentVideo.videoWidth) return;
+      drawCover(context, currentVideo);
+      const pixels = context.getImageData(0, 0, width, height).data;
+      latest.current = pixels;
+      setReady(true);
+
       if (game.phase !== phase) {
         phase = game.phase;
         calibration.current?.reset();
-
         clearMotion();
       }
-      if (game.phase === "paused" || !fresh) return;
-      const canvas = sample.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-      ctx.setTransform(-1, 0, 0, 1, width, 0);
-      ctx.drawImage(v, 0, 0, width, height);
-      const pixels = ctx.getImageData(0, 0, width, height).data;
-      latest.current = pixels;
-      setReady(true);
       if (!calibration.current) {
-        status("Align");
+        setTrackingStatus("uncalibrated");
+        if (!videoFaulted.current) status("Align");
         return;
       }
-      const { action, offset } = calibration.current.read(pixels);
-      const head = guide.current?.children[0] as HTMLElement;
+
+      const reading = calibration.current.read(pixels);
+      setTrackingStatus(reading.status);
+      const head = guide.current?.children[0] as HTMLElement | undefined;
       if (head)
         head.style.transform =
           "translate(" +
-          (offset.x / 12) * 100 +
+          (reading.offset.x / 12) * 100 +
           "%," +
-          (offset.y / 14) * 100 +
+          (reading.offset.y / 14) * 100 +
           "%)";
-      const input: Movement = action;
-      motion.lean = Math.max(-1, Math.min(1, offset.x / 10));
-      motion.drop = Math.max(0, Math.min(1, offset.y / 8));
+
+      if (showDiagnostics) {
+        const details: CameraDiagnostic = {
+          frameIntervalMs: Number(frameIntervalMs.toFixed(1)),
+          status: reading.status,
+          confidence: Number(reading.confidence.toFixed(2)),
+          leftZone: Number(reading.zones[0].toFixed(3)),
+          rightZone: Number(reading.zones[1].toFixed(3)),
+          action: reading.action,
+          reason: reading.reason,
+        };
+        const key = `${details.status}:${details.action}:${details.reason}`;
+        if (
+          key !== lastDiagnostic.current.key ||
+          now - lastDiagnostic.current.at >= 1000
+        ) {
+          const event = { ...details };
+          if (debug) console.info("[motion:camera]", event);
+          else motionDebug("camera", event);
+          lastDiagnostic.current = { at: now, key };
+        }
+        if (now - lastOverlay.current >= 500) {
+          setDiagnostic(details);
+          lastOverlay.current = now;
+        }
+      }
+
+      if (reading.status === "lost") {
+        clearMotion();
+        status("Tracking lost · recenter or recalibrate");
+        return;
+      }
+      if (reading.status === "degraded") {
+        clearMotion();
+        status("Tracking uncertain · hold still or recalibrate");
+        return;
+      }
+      if (game.phase === "paused") {
+        clearMotion();
+        status("Paused");
+        return;
+      }
+
+      const input: Movement = reading.action;
+      motion.lean = Math.max(-1, Math.min(1, reading.offset.x / 10));
+      motion.drop = Math.max(0, Math.min(1, reading.offset.y / 8));
       motion.guard = input === "guard";
       if (input === "left" || input === "right")
         game.strike(input === "left" ? -1 : 1);
       if (input === "duck" || input === "lean left" || input === "lean right")
         game.dodge(input === "duck" ? 0 : input === "lean left" ? -1 : 1);
+
       if (input === "lost") {
-        status("Recenter head");
-        sticky = 0;
+        status("Tracking lost · recenter or recalibrate");
       } else if (input !== "ready" && input !== "wait") {
-        status(input);
-        sticky = performance.now() + 400;
-      } else if (performance.now() > sticky)
+        status(`${input} · ${reading.reason}`);
+      } else if (!videoFaulted.current) {
         status(input === "ready" ? "Ready" : "Return to center");
-    }, 50);
+      }
+    }, CAMERA_SAMPLE_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [game, failed]);
-  const sample = useRef<HTMLCanvasElement>(null);
+  }, [game, cameraError, debug, showDiagnostics]);
+
+  function selectCamera(deviceId: string) {
+    invalidateCalibration("Camera changed · recalibrate");
+    setCameraError("");
+    setSelectedDevice(deviceId);
+  }
+
+  function startCalibration() {
+    if (!ready) return;
+    const frame = latest.current;
+    if (!frame) return;
+    invalidateCalibration("Hold still · keep both hand zones clear");
+    latest.current = frame;
+    if (body) countDown(CAMERA_RECENTER_COUNTDOWN_SECONDS);
+    else calibrate(frame);
+  }
+
+  function retryCamera() {
+    invalidateCalibration("Connecting");
+    setCameraError("");
+    setRetry((value) => value + 1);
+  }
+
   return (
     <div className={setup ? "studio" : "live"}>
       <canvas ref={sample} width={width} height={height} hidden />
-      {setup && (
-        <>
-          <small>Character · local practice</small>
-        </>
-      )}
+      {setup && <small>Character · local practice</small>}
       <div className="feed">
         <video ref={video} muted playsInline />
         <i />
@@ -176,13 +414,43 @@ export function Camera({
         <div ref={guide} className="guide">
           <em hidden={!body} />
         </div>
+        {showDiagnostics && diagnostic && (
+          <pre className="camera-debug" aria-live="polite">
+            {diagnostic.frameIntervalMs} ms · {diagnostic.status} · conf{" "}
+            {diagnostic.confidence}
+            {"\n"}zones {diagnostic.leftZone} / {diagnostic.rightZone}
+            {"\n"}
+            {diagnostic.action} · {diagnostic.reason}
+          </pre>
+        )}
       </div>
-      {failed ? (
-        <p>Camera unavailable. Return to Character to test without a camera.</p>
-      ) : (
-        <strong>● Camera · {label}</strong>
+      <strong aria-live="polite">
+        ● Camera · {cameraError ? "Unavailable" : label} · {trackingStatus}
+      </strong>
+      {cameraError && (
+        <div className="camera-error" role="alert">
+          <p>{cameraError}</p>
+          <button onClick={retryCamera}>Retry camera</button>
+        </div>
       )}
-      {setup && !failed && (
+      {devices.length > 1 && (
+        <label className="camera-device">
+          Camera input
+          <select
+            value={selectedDevice}
+            onChange={(event) => selectCamera(event.target.value)}
+          >
+            <option value="">System default</option>
+            {devices.map((device, index) => (
+              <option key={device.deviceId} value={device.deviceId}>
+                {device.label || `Camera ${index + 1}`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {deviceMessage && <small>{deviceMessage}</small>}
+      {setup && !cameraError && (
         <>
           <p>
             Keep hands clear of the boxes to calibrate. Reach into either box to
@@ -193,7 +461,7 @@ export function Camera({
               type="checkbox"
               checked={body}
               onChange={() => {
-                reset();
+                invalidateCalibration("Tracking mode changed · recalibrate");
                 track(!body);
               }}
             />{" "}
@@ -206,15 +474,7 @@ export function Camera({
             </p>
           )}
           <div>
-            <button
-              disabled={!ready || !!count}
-              onClick={() => {
-                if (body) {
-                  reset();
-                  countDown(4);
-                } else calibrate();
-              }}
-            >
+            <button disabled={!ready || !!count} onClick={startCalibration}>
               {count
                 ? "Hold still · " + count
                 : calibrated
@@ -223,14 +483,24 @@ export function Camera({
             </button>
             <button onClick={close}>Back</button>
           </div>
-          {calibrated && ready && (
+          {calibrated && ready && trackingStatus === "ok" && (
             <button className="brush" onClick={begin}>
               Begin duel
             </button>
           )}
         </>
       )}
-      {(!setup || failed) && (
+      {!setup && !cameraError && (
+        <div className="camera-controls">
+          <small>
+            Hold still and clear the boxes to take a new neutral frame.
+          </small>
+          <button disabled={!ready} onClick={() => calibrate()}>
+            Recalibrate now
+          </button>
+        </div>
+      )}
+      {(!setup || cameraError) && (
         <button onClick={close}>{setup ? "Back" : "Camera off"}</button>
       )}
     </div>

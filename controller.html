@@ -67,6 +67,12 @@
       state = document.querySelector("strong"),
       note = document.querySelector("p"),
       output = document.querySelector("output");
+    const debug = new URLSearchParams(location.search).get("motionDebug") === "1";
+    const SEND_INTERVAL_MS = 16,
+      MAX_BUFFERED_BYTES = 256,
+      MAX_GRAVITY_ORIENTATION_AGE_MS = 100,
+      MAX_GRAVITY_ANGLE_ERROR_DEGREES = 8,
+      MAX_UNCOMPENSATED_GRAVITY_AGE_MS = 50;
     document.querySelector("h1").textContent =
       location.pathname.slice(1) + " hand";
     const ws = new WebSocket(
@@ -86,7 +92,22 @@
       orientAt = -Infinity,
       moveAt = -Infinity,
       previous = 0,
-      lastSent = 0;
+      lastSent = 0,
+      diagnostics = debug
+        ? {
+            started: performance.now(),
+            lastSend: 0,
+            sent: 0,
+            backpressureSkips: 0,
+            staleSensorSkips: 0,
+            duplicateSkips: 0,
+            gravityFallbacks: 0,
+            staleGravitySkips: 0,
+            maxSendInterval: 0,
+            maxOrientationAge: 0,
+            maxMotionAge: 0,
+          }
+        : null;
     ws.onopen = () => {
       state.textContent = "Linked";
       button.disabled = false;
@@ -138,14 +159,31 @@
     };
     window.addEventListener("deviceorientation", (e) => {
       if (!enabled || ![e.beta, e.gamma].every(Number.isFinite)) return;
-      orientation = [e.alpha ?? 0, e.beta, e.gamma];
+      orientation = [Number.isFinite(e.alpha) ? e.alpha : 0, e.beta, e.gamma];
       orientAt = performance.now();
     });
     let gravitySign = 0;
     window.addEventListener("devicemotion", (e) => {
       if (!enabled) return;
+      const eventAt = performance.now();
       const a = e.acceleration,
         r = e.rotationRate;
+      const rates = [
+        Number.isFinite(r?.beta) ? r.beta : 0,
+        Number.isFinite(r?.gamma) ? r.gamma : 0,
+        Number.isFinite(r?.alpha) ? r.alpha : 0,
+      ];
+      const orientationAge = eventAt - orientAt;
+      const angularRate = Math.hypot(...rates);
+      const hasRotationRate = [r?.beta, r?.gamma, r?.alpha].some(Number.isFinite);
+      const gravityOrientationFresh =
+        !!orientation &&
+        orientationAge >= 0 &&
+        orientationAge <= MAX_GRAVITY_ORIENTATION_AGE_MS &&
+        (hasRotationRate
+          ? (angularRate * orientationAge) / 1000 <=
+            MAX_GRAVITY_ANGLE_ERROR_DEGREES
+          : orientationAge <= MAX_UNCOMPENSATED_GRAVITY_AGE_MS);
       let xyz =
         a && [a.x, a.y, a.z].every(Number.isFinite) ? [a.x, a.y, a.z] : null;
       // Some devices expose only acceleration including gravity. In device
@@ -153,7 +191,7 @@
       const full = e.accelerationIncludingGravity;
       if (
         !xyz &&
-        orientation &&
+        gravityOrientationFresh &&
         full &&
         [full.x, full.y, full.z].every(Number.isFinite)
       ) {
@@ -171,19 +209,64 @@
           );
         if (gravitySign)
           xyz = raw.map((v, i) => v - vertical[i] * gravitySign * 9.81);
+        if (diagnostics) diagnostics.gravityFallbacks++;
       }
+      if (
+        !xyz &&
+        full &&
+        [full.x, full.y, full.z].every(Number.isFinite) &&
+        orientation &&
+        !gravityOrientationFresh &&
+        diagnostics
+      )
+        diagnostics.staleGravitySkips++;
       movement = [
         ...(xyz ?? [0, 0, 0]),
-        r?.beta ?? 0,
-        r?.gamma ?? 0,
-        r?.alpha ?? 0,
+        ...rates,
       ];
-      moveAt = performance.now();
+      moveAt = eventAt;
       movement.linear = !!xyz;
     });
+    function reportDiagnostics(now) {
+      if (!diagnostics || now - diagnostics.started < 1000) return;
+      console.info("[motion:phone]", {
+        windowMs: Math.round(now - diagnostics.started),
+        sent: diagnostics.sent,
+        lastPhoneSendAt: Math.round(diagnostics.lastSend),
+        sendHz: Number(
+          (diagnostics.sent * 1000 / (now - diagnostics.started)).toFixed(1),
+        ),
+        maxSendIntervalMs: Math.round(diagnostics.maxSendInterval),
+        orientationAgeMs: orientation ? Math.round(now - orientAt) : null,
+        motionAgeMs: movement ? Math.round(now - moveAt) : null,
+        maxOrientationAgeMs: Math.round(diagnostics.maxOrientationAge),
+        maxMotionAgeMs: Math.round(diagnostics.maxMotionAge),
+        backpressureSkips: diagnostics.backpressureSkips,
+        staleSensorSkips: diagnostics.staleSensorSkips,
+        duplicateSkips: diagnostics.duplicateSkips,
+        gravityFallbacks: diagnostics.gravityFallbacks,
+        staleGravitySkips: diagnostics.staleGravitySkips,
+      });
+      diagnostics.started = now;
+      diagnostics.sent = 0;
+      diagnostics.backpressureSkips = 0;
+      diagnostics.staleSensorSkips = 0;
+      diagnostics.duplicateSkips = 0;
+      diagnostics.gravityFallbacks = 0;
+      diagnostics.staleGravitySkips = 0;
+      diagnostics.maxSendInterval = 0;
+      diagnostics.maxOrientationAge = 0;
+      diagnostics.maxMotionAge = 0;
+    }
     setInterval(() => {
-      if (ws.readyState !== 1 || ws.bufferedAmount > 1024) return;
-      const now = performance.now();
+      const debugNow = diagnostics ? performance.now() : 0;
+      if (diagnostics) reportDiagnostics(debugNow);
+      if (ws.readyState !== 1) return;
+      if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+        if (diagnostics) diagnostics.backpressureSkips++;
+        return;
+      }
+      const now = diagnostics ? debugNow : performance.now();
       function idle() {
         if (now - lastSent > 500) {
           ws.send("[]");
@@ -196,6 +279,7 @@
       }
       const motionFresh = now - moveAt < 300;
       if ((now - orientAt > 500 && !motionFresh) || !orientation) {
+        if (diagnostics) diagnostics.staleSensorSkips++;
         if (now - epochStart > 1800) {
           state.textContent = "Waiting for sensors";
           note.textContent =
@@ -220,6 +304,7 @@
           "Move naturally. Raise your hand to guard. Return to neutral between reaches.";
       }
       if (Math.max(orientAt, moveAt) <= previous) {
+        if (diagnostics) diagnostics.duplicateSkips++;
         idle();
         return;
       }
@@ -240,7 +325,24 @@
       ];
       ws.send(JSON.stringify(values));
       lastSent = now;
-    }, 20);
+      if (diagnostics) {
+        const sendInterval = diagnostics.lastSend ? now - diagnostics.lastSend : 0;
+        diagnostics.lastSend = now;
+        diagnostics.sent++;
+        diagnostics.maxSendInterval = Math.max(
+          diagnostics.maxSendInterval,
+          sendInterval,
+        );
+        diagnostics.maxOrientationAge = Math.max(
+          diagnostics.maxOrientationAge,
+          now - orientAt,
+        );
+        diagnostics.maxMotionAge = Math.max(
+          diagnostics.maxMotionAge,
+          now - moveAt,
+        );
+      }
+    }, SEND_INTERVAL_MS);
     document.onvisibilitychange = () => {
       if (document.hidden) ws.close();
     };

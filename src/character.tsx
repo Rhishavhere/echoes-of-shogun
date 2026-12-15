@@ -3,6 +3,7 @@ import { clearMotion, motion } from "./practice";
 import { HandControls } from "./controls";
 import { validSample } from "./packet.mjs";
 import type { Duel } from "./duel";
+import { motionDebug, motionDebugEnabled } from "./motion-debug";
 
 const relay = !!document.querySelector('meta[name="hand-relay"]');
 const roles = ["Left", "Right"] as const;
@@ -54,14 +55,90 @@ export function Character({
     const ws = relay ? new WebSocket("ws://" + location.host + "/hands") : null;
     let active = true;
     const last = [0, 0];
+    const diagnostics = motionDebugEnabled
+      ? {
+          started: [performance.now(), performance.now()],
+          lastReceive: [0, 0],
+          lastPhoneTime: [0, 0],
+          maxReceiveInterval: [0, 0],
+          maxPhoneInterval: [0, 0],
+          relayHandling: [0, 0],
+          relayReceivedAt: [0, 0],
+          relayForwardedAt: [0, 0],
+          received: [0, 0],
+          phaseSkips: [0, 0],
+        }
+      : null;
     if (ws) {
       ws.onmessage = (e) => {
         if (!active) return;
-        const { i, code, connected, values } = JSON.parse(e.data);
+        const { i, code, connected, values, relayDiag } = JSON.parse(e.data);
         if (i !== 0 && i !== 1) return;
         if (validSample(values)) {
-          last[i] = performance.now();
+          const receivedAt = performance.now();
+          last[i] = receivedAt;
+          if (diagnostics) {
+            const receiveInterval = diagnostics.lastReceive[i]
+              ? receivedAt - diagnostics.lastReceive[i]
+              : 0;
+            const phoneInterval = diagnostics.lastPhoneTime[i]
+              ? values[1] - diagnostics.lastPhoneTime[i]
+              : 0;
+            diagnostics.lastReceive[i] = receivedAt;
+            diagnostics.lastPhoneTime[i] = values[1];
+            diagnostics.maxReceiveInterval[i] = Math.max(
+              diagnostics.maxReceiveInterval[i],
+              receiveInterval,
+            );
+            diagnostics.maxPhoneInterval[i] = Math.max(
+              diagnostics.maxPhoneInterval[i],
+              phoneInterval,
+            );
+            const relayReceivedAt = relayDiag?.receivedAt;
+            const relayForwardedAt = relayDiag?.forwardedAt;
+            diagnostics.relayHandling[i] =
+              typeof relayReceivedAt === "number" &&
+              typeof relayForwardedAt === "number"
+                ? relayForwardedAt - relayReceivedAt
+                : 0;
+            diagnostics.relayReceivedAt[i] =
+              typeof relayReceivedAt === "number" ? relayReceivedAt : 0;
+            diagnostics.relayForwardedAt[i] =
+              typeof relayForwardedAt === "number" ? relayForwardedAt : 0;
+            diagnostics.received[i]++;
+            if (receivedAt - diagnostics.started[i] >= 1000) {
+              motionDebug("game-input", {
+                hand: i === 0 ? "left" : "right",
+                windowMs: Math.round(receivedAt - diagnostics.started[i]),
+                samples: diagnostics.received[i],
+                phaseSkips: diagnostics.phaseSkips[i],
+                phoneSampleIntervalMs: Number(
+                  diagnostics.maxPhoneInterval[i].toFixed(1),
+                ),
+                gameReceiveIntervalMs: Number(
+                  diagnostics.maxReceiveInterval[i].toFixed(1),
+                ),
+                relayHandlingMs: Number(
+                  diagnostics.relayHandling[i].toFixed(3),
+                ),
+                relayReceivedAt: Number(
+                  diagnostics.relayReceivedAt[i].toFixed(1),
+                ),
+                relayForwardedAt: Number(
+                  diagnostics.relayForwardedAt[i].toFixed(1),
+                ),
+                phoneTimestamp: values[1],
+                gameReceivedAt: Number(receivedAt.toFixed(1)),
+              });
+              diagnostics.started[i] = receivedAt;
+              diagnostics.received[i] = 0;
+              diagnostics.phaseSkips[i] = 0;
+              diagnostics.maxReceiveInterval[i] = 0;
+              diagnostics.maxPhoneInterval[i] = 0;
+            }
+          }
           if (actor.current.phase === "fight") input(i, values);
+          else if (diagnostics) diagnostics.phaseSkips[i]++;
         } else if (connected || typeof code === "string") {
           input(i, null);
           setLinks((old) =>
