@@ -194,6 +194,8 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     const activeDuel = preview ? practice : d;
     for (const snd of activeDuel.consumeSounds()) {
       if (snd === "hit") {
+        if (activeDuel.notice === "Strike" || activeDuel.notice === "Counter")
+          motion.command?.(activeDuel.side === 1 ? "hit1" : "hit0");
         tone(192, 39, 0.34, 0.57);
         tone(650, 65, 0.12);
       } else if (snd === "swing") {
@@ -550,6 +552,7 @@ function App() {
         if (["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code))
           road.keys.add(e.code);
       }
+      if (e.code === "KeyR" && controllers) motion.command?.("center");
       if (e.code === "F3") {
         setDebug((v) => !v);
         return;

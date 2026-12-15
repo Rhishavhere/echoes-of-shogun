@@ -144,6 +144,17 @@ pc.on("upgrade", (req, socket, head) => {
   hub.handleUpgrade(req, socket, head, (ws) => {
     desktop?.terminate();
     desktop = ws;
+    ws.on("message", (data, binary) => {
+      if (binary || desktop !== ws) return;
+      const command = data.toString();
+      slots.forEach(({ ws: phone }, i) => {
+        if (
+          phone?.readyState === 1 &&
+          (command === "center" || command === "hit" + i)
+        )
+          phone.send(command === "center" ? "center" : "hit");
+      });
+    });
     ws.on("error", () => ws.terminate());
     for (let i = 0; i < 2; i++) {
       slots[i].ws?.terminate();

@@ -73,6 +73,9 @@ export function Character({
         }
       : null;
     if (ws) {
+      motion.command = (command) => {
+        if (ws.readyState === 1) ws.send(command);
+      };
       ws.onmessage = (e) => {
         if (!active) return;
         const { i, code, connected, values, walk, relayDiag } = JSON.parse(
@@ -86,6 +89,17 @@ export function Character({
         if (validSample(values)) {
           const receivedAt = performance.now();
           last[i] = receivedAt;
+          const sensor = motion.sensors[i];
+          sensor.times.push(receivedAt);
+          while (
+            sensor.times.length > 120 ||
+            sensor.times[0] < receivedAt - 1000
+          )
+            sensor.times.shift();
+          sensor.peak = Math.max(
+            sensor.peak,
+            Math.hypot(values[5], values[6], values[7]),
+          );
           if (diagnostics) {
             const receiveInterval = diagnostics.lastReceive[i]
               ? receivedAt - diagnostics.lastReceive[i]
@@ -155,6 +169,11 @@ export function Character({
             input(i, values);
           else if (diagnostics) diagnostics.phaseSkips[i]++;
         } else if (connected || typeof code === "string") {
+          Object.assign(motion.sensors[i], {
+            connected: !!connected,
+            times: [],
+            peak: 0,
+          });
           input(i, null);
           setLinks((old) =>
             old.map((v, j) => (j === i ? (connected ? "online" : code) : v)),
@@ -162,6 +181,8 @@ export function Character({
         }
       };
       ws.onclose = () => {
+        if (active)
+          for (const sensor of motion.sensors) sensor.connected = false;
         if (active) {
           reset();
           setLinks(["", ""]);
@@ -180,6 +201,8 @@ export function Character({
       motion.selection = 2;
       active = false;
       clearInterval(id);
+      motion.command = null;
+      for (const sensor of motion.sensors) sensor.connected = false;
       ws?.close();
       clearMotion();
       motion.free = false;

@@ -387,7 +387,7 @@ export class Duel {
         ? 1.5
         : label === "Perfect guard"
           ? 1.2
-          : label === "Hit"
+          : label === "Strike"
             ? 1
             : hit
               ? 0.78

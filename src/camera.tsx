@@ -257,6 +257,14 @@ export function Camera({
     status("Calibrated · hold still");
   }
   calibrateRef.current = calibrate;
+  useEffect(() => {
+    function center(e: KeyboardEvent) {
+      if (!setup && ready && !e.repeat && e.code === "KeyR")
+        calibrateRef.current();
+    }
+    window.addEventListener("keydown", center);
+    return () => window.removeEventListener("keydown", center);
+  }, [setup, ready]);
 
   useEffect(() => {
     if (!count) return;
@@ -540,6 +548,8 @@ export function Camera({
               packet.landmarks,
               packet.confidence,
             );
+            motion.poseAt = performance.now();
+            motion.confidence = reading.confidence;
             if (trackingStatusRef.current !== reading.status) {
               trackingStatusRef.current = reading.status;
               setTrackingStatus(reading.status);
@@ -716,6 +726,8 @@ export function Camera({
 
       const trackStarted = showDiagnostics ? performance.now() : 0;
       const reading = calibration.current.read(pixels);
+      motion.poseAt = performance.now();
+      motion.confidence = reading.confidence;
       const trackingMs = showDiagnostics ? performance.now() - trackStarted : 0;
       if (trackingStatusRef.current !== reading.status) {
         trackingStatusRef.current = reading.status;
