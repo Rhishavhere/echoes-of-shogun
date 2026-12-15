@@ -89,6 +89,9 @@ export function Vision({ s, live }: { s: LabSession; live: boolean }) {
       stream: MediaStream | undefined,
       client: OpenVinoClient | undefined,
       frame = 0,
+      presented = 0,
+      sent = 0,
+      callback = 0,
       ready = false,
       count = 0,
       samples: number[] = [],
@@ -114,9 +117,15 @@ export function Vision({ s, live }: { s: LabSession; live: boolean }) {
       if (
         client?.canSendFrame() &&
         ready &&
-        (!live || (video.current && video.current.readyState >= 2))
+        (!live ||
+          (video.current &&
+            video.current.readyState >= 2 &&
+            presented !== sent))
       ) {
-        if (live) ctx.drawImage(video.current!, 0, 0, 192, 120);
+        if (live) {
+          sent = presented;
+          ctx.drawImage(video.current!, 0, 0, 192, 120);
+        }
         client.sendFrame(ctx.getImageData(0, 0, 192, 120));
       }
       frame = requestAnimationFrame(send);
@@ -146,8 +155,12 @@ export function Vision({ s, live }: { s: LabSession; live: boolean }) {
             list(hardware);
             if (live) {
               set("Waiting for camera access…");
+              if (!navigator.mediaDevices?.getUserMedia) {
+                fail("Camera unavailable. Check your permissions.");
+                return;
+              }
               navigator.mediaDevices
-                ?.getUserMedia({
+                .getUserMedia({
                   video: { width: 640, height: 400 },
                   audio: false,
                 })
@@ -158,7 +171,15 @@ export function Vision({ s, live }: { s: LabSession; live: boolean }) {
                   }
                   stream = source;
                   video.current.srcObject = source;
-                  await video.current.play();
+                  const preview = video.current;
+                  await preview.play();
+                  const next = () => {
+                    if (!active) return;
+                    presented++;
+                    callback = preview.requestVideoFrameCallback(next);
+                  };
+                  if (active)
+                    callback = preview.requestVideoFrameCallback(next);
                 })
                 .catch(() =>
                   fail("Camera unavailable. Check your permissions."),
@@ -233,6 +254,7 @@ export function Vision({ s, live }: { s: LabSession; live: boolean }) {
       active = false;
       s.poseAt = -Infinity;
       cancelAnimationFrame(frame);
+      if (callback) video.current?.cancelVideoFrameCallback(callback);
       clearInterval(timer);
       stream?.getTracks().forEach((t) => t.stop());
       client?.close();

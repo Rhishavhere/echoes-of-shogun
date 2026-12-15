@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 import openvino as ov
 from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosedOK
 
 from setup_model import IR_XML, META_JSON, inspect_layout_and_dtype
 
@@ -415,6 +416,9 @@ class WorkerServer:
                     )
                 elif msg.get("type") == "ping":
                     await ws.send(json.dumps({"type": "pong"}))
+        except ConnectionClosedOK:
+            # A view can close normally while the last frame is in inference.
+            pass
         finally:
             self.clients.discard(ws)
 
