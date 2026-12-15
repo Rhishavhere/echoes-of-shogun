@@ -125,12 +125,14 @@ function backendDeviceMode(backend: VisionBackend): OpenVinoDeviceMode {
 }
 
 export function Camera({
+  story,
   game,
   close,
   begin,
   setup,
   debug,
 }: {
+  story: boolean;
   game: Duel;
   close: () => void;
   begin: () => void;
@@ -809,7 +811,7 @@ export function Camera({
   return (
     <div className={setup ? "studio" : "live"}>
       <canvas ref={sample} width={width} height={height} hidden />
-      {setup && <small>Character · local practice</small>}
+      {setup && <small>{story ? "Story · Camera evasion" : "Character · local practice"}</small>}
       <div className="backend-switch" role="group" aria-label="Vision backend">
         {(
           [

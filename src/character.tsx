@@ -10,12 +10,14 @@ const relay = !!document.querySelector('meta[name="hand-relay"]');
 const roles = ["Left", "Right"] as const;
 
 export function Character({
+  story,
   game,
   setup,
   close,
   webcam,
   begin,
 }: {
+  story: boolean;
   game: Duel;
   setup: boolean;
   close: () => void;
@@ -186,8 +188,10 @@ export function Character({
   if (!setup) return null;
   return (
     <div className="studio practice">
-      <small>Training ground · Camera off</small>
-      <h2>Character</h2>
+      <small>
+        {story ? "Story · Motion setup" : "Training ground · Camera off"}
+      </small>
+      <h2>{story ? "Pair your phones" : "Character"}</h2>
       <div className="views">
         {[...roles, "Both"].map((name, i) => (
           <button
@@ -229,10 +233,14 @@ export function Character({
       <p className="hint">
         {relay
           ? "Scan either code. Enable motion and hold the phone upright, screen facing you."
-          : "Run npm run phones and open the PC link to pair one or both hands."}
+          : "Phone pairing needs the local relay. Open the Windows game or use npm run phones."}
       </p>
       {error && <p>Relay disconnected. Reload to reconnect.</p>}
-      <p className="hint">No phone connected? Test with J / K and Space.</p>
+      <p className="hint">
+        {story
+          ? "Reach to strike. Raise a hand to guard. Add a camera to lean or duck."
+          : "No phone connected? Test with J / K and Space."}
+      </p>
       <button onClick={webcam}>Add camera evasion</button>
       <button
         className="brush"

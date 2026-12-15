@@ -1,5 +1,6 @@
 import { road } from "./road";
 import { Character } from "./character";
+import { ControlChoice } from "./control-choice";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import * as T from "three";
@@ -472,7 +473,28 @@ function App() {
   const [camera, setCamera] = useState(false);
   const [controllers, setControllers] = useState(false);
   const [character, setCharacter] = useState(false);
+  const [storySetup, setStorySetup] = useState<"choice" | "motion" | null>(
+    null,
+  );
+  function chooseControls() {
+    setStorySetup("choice");
+  }
+  function backFromSetup() {
+    if (camera) {
+      setCamera(false);
+      return;
+    }
+    leave();
+    if (storySetup === "motion") chooseControls();
+  }
+  function beginWithMotion() {
+    setStorySetup(null);
+    setCharacter(false);
+    setControllers(true);
+    journey();
+  }
   function leave() {
+    setStorySetup(null);
     setControllers(false);
     setCharacter(false);
     setCamera(false);
@@ -532,19 +554,24 @@ function App() {
         return;
       }
       if (e.code === "Escape") {
-        if ((character || camera) && d.phase === "menu") leave();
+        if ((character || camera || storySetup) && d.phase === "menu")
+          backFromSetup();
         else if (help) setHelp(false);
         else pause();
         return;
       }
-      if (help || (camera && d.phase === "menu")) return;
+      if (help || storySetup === "choice" || (camera && d.phase === "menu"))
+        return;
       const actor = character && d.phase === "menu" ? practice : d;
       if (e.code === "Enter" && !(e.target instanceof HTMLButtonElement)) {
         if (d.phase === "end" && (!road.active || road.fall >= 1.6)) {
           if (road.active && d.hp && road.index === 2) leave();
           proceed();
-        } else if (d.phase === "menu" && !character) journey();
-        else if (d.phase === "paused") pause();
+        } else if (d.phase === "menu" && !character) {
+          // The same Enter press must not activate the newly focused card.
+          e.preventDefault();
+          chooseControls();
+        } else if (d.phase === "paused") pause();
       }
       if (actor.phase !== "fight") return;
       if (e.code === "Space" && e.target instanceof HTMLInputElement) return;
@@ -574,7 +601,7 @@ function App() {
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", up);
     };
-  }, [help, camera, error, character]);
+  }, [help, camera, error, character, storySetup]);
   const menu = d.phase === "menu",
     end = d.phase === "end" && (!road.active || road.fall >= 1.6),
     paused = d.phase === "paused";
@@ -634,6 +661,19 @@ function App() {
           </>
         ))}
 
+      {menu && storySetup === "choice" && (
+        <ControlChoice
+          keyboard={() => {
+            setStorySetup(null);
+            journey();
+          }}
+          motion={() => {
+            setStorySetup("motion");
+            setCharacter(true);
+          }}
+          back={leave}
+        />
+      )}
       {character && !camera && menu && (
         <div className="angles views">
           {["Front", "Side", "Back view"].map((name, i) => (
@@ -654,16 +694,13 @@ function App() {
         <Character
           game={menu ? practice : d}
           setup={menu && !camera}
-          close={leave}
+          story={storySetup === "motion"}
+          close={backFromSetup}
           webcam={() => {
             setControllers(true);
             setCamera(true);
           }}
-          begin={() => {
-            setCharacter(false);
-            setControllers(true);
-            journey();
-          }}
+          begin={beginWithMotion}
         />
       )}
       {camera && (
@@ -676,10 +713,8 @@ function App() {
             game={menu ? practice : d}
             setup={menu}
             debug={debug}
-            begin={() => {
-              setCharacter(false);
-              journey();
-            }}
+            story={storySetup === "motion"}
+            begin={beginWithMotion}
             close={() => {
               setCamera(false);
               if (!menu) setCharacter(false);
@@ -687,7 +722,7 @@ function App() {
           />
         </div>
       )}
-      {menu && !camera && !character && (
+      {menu && !camera && !character && !storySetup && (
         <main>
           <div className="crest">
             <svg viewBox="0 0 80 80">
@@ -706,7 +741,7 @@ function App() {
             Echoes<span>of the</span>Shogun
           </h1>
           <div className="choices">
-            <button className="brush" onClick={() => journey()}>
+            <button className="brush" onClick={chooseControls}>
               Begin story　⟶
             </button>
             <button onClick={() => setCharacter(true)}>
@@ -834,8 +869,8 @@ function App() {
               <>
                 <p>
                   Follow the diamond with WASD, hold the mouse to steer or slide
-                  either phone pad. Pair phones in Character, then add camera
-                  evasion.
+                  either phone pad. Choose Begin story, then BodyCam / Phone
+                  Controllers to pair phones and add camera evasion.
                 </p>
                 <p>
                   <kbd>J</kbd> Left strike　　 <kbd>K</kbd> Right strike
@@ -887,7 +922,7 @@ function App() {
                     else if (end) {
                       if (road.active && d.hp && road.index === 2) leave();
                       proceed();
-                    } else journey();
+                    } else chooseControls();
                   }}
                 >
                   {paused
@@ -923,7 +958,7 @@ function App() {
           </article>
         </section>
       )}
-      {menu && !camera && !character && !help && (
+      {menu && !camera && !character && !help && !storySetup && (
         <footer>
           <span>◆　 Shrine forest</span>
           <button
