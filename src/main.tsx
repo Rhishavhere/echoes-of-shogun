@@ -1,3 +1,5 @@
+import { Echo, Review } from "./echo";
+import { save, settings } from "./settings";
 import { road } from "./road";
 import { Character } from "./character";
 import { ControlChoice } from "./control-choice";
@@ -553,6 +555,12 @@ function App() {
           road.keys.add(e.code);
       }
       if (e.code === "KeyR" && controllers) motion.command?.("center");
+      if (e.code === "F2") {
+        e.preventDefault();
+        save({ feed: !settings.feed });
+        update();
+        return;
+      }
       if (e.code === "F3") {
         setDebug((v) => !v);
         return;
@@ -605,7 +613,7 @@ function App() {
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", up);
     };
-  }, [help, camera, error, character, storySetup]);
+  }, [help, camera, error, character, storySetup, controllers]);
   const menu = d.phase === "menu",
     end = d.phase === "end" && (!road.active || road.fall >= 1.6),
     paused = d.phase === "paused";
@@ -789,13 +797,6 @@ function App() {
             )}
           </div>
           <div className="keys">
-            {d.anticipatedSide !== 0 && (
-              <p>
-                Guardian anticipates your{" "}
-                {d.anticipatedSide > 0 ? "right" : "left"} strike
-                {d.readReason ? ` (${d.readReason})` : ""}
-              </p>
-            )}
             {motion.free ? (
               <>
                 Reach to strike · Raise hand to guard · Lean or dip with
@@ -811,6 +812,13 @@ function App() {
             <kbd>D</kbd> Evade　 <kbd>Esc</kbd> Pause
           </div>
         </>
+      )}
+      {settings.feed &&
+        (phase === "fight" || (phase === "travel" && !road.cinematic)) && (
+          <Echo d={d} />
+        )}
+      {phase === "fight" && d.phaseCue > 0 && (
+        <div className="surge">Second wind　·　The Marshal accelerates</div>
       )}
       {(paused || end || help || error) && (
         <section>
@@ -895,12 +903,8 @@ function App() {
                   {road.active && !!d.hp && (
                     <span className="storyline">{road.chapter.after}</span>
                   )}
-                  {d.hits} of {d.left + d.right} strikes landed　·　
-                  {d.guards} blocked　·　{d.dodges} evaded
-                  {d.counters > 0 || d.deflections > 0
-                    ? `　·　${d.counters} counters　·　${d.deflections} deflected`
-                    : ""}
                 </p>
+                <Review d={d} />
                 {d.battlesFought > 0 && (
                   <p>
                     Guardian memory · {d.battlesFought} fights:{" "}
@@ -914,6 +918,9 @@ function App() {
                   </p>
                 )}
                 <p>{d.advice}</p>
+                {road.active && road.index === 2 && !!d.hp && (
+                  <small>Echoes of the Shogun　·　Fin</small>
+                )}
               </>
             ) : null}
             {!error && (

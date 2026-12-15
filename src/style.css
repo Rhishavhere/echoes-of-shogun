@@ -733,3 +733,71 @@ article p {
 .live .camera-controls small {
   display: none;
 }
+
+.echo {
+  position: fixed;
+  bottom: 10vh;
+  right: 2.5vw;
+  pointer-events: none;
+  color: #fff;
+  opacity: 0.9;
+  font:
+    clamp(11px, 0.84vw, 14px)/1.7 ui-monospace,
+    Consolas,
+    monospace;
+  text-shadow:
+    0 1px 4px #000,
+    0 1px 10px #000;
+}
+.echo > div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.echo svg {
+  position: static;
+  filter: drop-shadow(0 1px 2px #000);
+}
+.review > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1vh;
+  margin: 1.5vh auto;
+  font-size: clamp(18px, 3vh, 32px);
+  color: #fbd49a;
+}
+.review span {
+  display: block;
+  color: white;
+  font: 13px system-ui;
+}
+.surge {
+  position: fixed;
+  top: 24%;
+  width: 100%;
+  color: #ffe4aa;
+  letter-spacing: 0.12em;
+  text-align: center;
+  text-shadow: 0 2px 5px black;
+  pointer-events: none;
+}
+.live {
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  padding: 0;
+  text-shadow: 0 1px 4px #000;
+}
+.live .feed {
+  border: none;
+  opacity: 0.8;
+}
+@media (max-width: 750px) {
+  .echo {
+    bottom: 17vh;
+  }
+  .keys {
+    font-size: 11px;
+  }
+}
