@@ -23,7 +23,7 @@ export function Title({
   begin: (index: number) => void;
   duel: () => void;
   motion: () => void;
-  show: () => void;
+  show: (event: { shiftKey: boolean }) => void;
   help: () => void;
   options: () => void;
 }) {
@@ -40,9 +40,9 @@ export function Title({
         ]
       : []),
     { icon: "journey", name: "Begin story", run: () => begin(0) },
+    { icon: "memory", name: "AI Lab · The Shogun’s Mind", run: show },
     { icon: "duel", name: "Quick duel", run: duel },
     { icon: "motion", name: "Character · Motion setup", run: motion },
-    { icon: "memory", name: "AI showcase", run: show },
   ] as const;
   useEffect(() => {
     function move(e: KeyboardEvent) {
@@ -84,8 +84,14 @@ export function Title({
         {entries.map(({ icon, name, run }) => (
           <button
             key={icon}
+            title={
+              run === show
+                ? "Shift-click for Classic showcase"
+                : icon === "resume"
+                  ? chapters[index].title
+                  : undefined
+            }
             onClick={run}
-            title={icon === "resume" ? chapters[index].title : undefined}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d={paths[icon]} />

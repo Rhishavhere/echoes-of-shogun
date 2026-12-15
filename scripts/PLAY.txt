@@ -11,7 +11,9 @@ Enter skips a chapter opening. Follow the gold diamond with WASD or hold
 the mouse button and steer left or right. Press Esc to pause or change view.
 
 QUICK TOUR
-AI Showcase lets you teach the guardian a pattern with the Left and Right buttons.
+AI Lab > Guided demo runs a 40-second tour with simulated inputs.
+Try Human vs AI with J and K or paired phones. Intel benchmark needs no camera.
+Choose Classic showcase or Shift-click AI Lab to open the original AI Showcase.
 In a duel, F2 toggles live sensor rates, motion traces and guardian predictions.
 R recenters paired controllers and recalibrates the camera. Pause for sensitivity,
 sound and rendering options. Choose Performance for slower hardware.

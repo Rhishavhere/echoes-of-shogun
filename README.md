@@ -30,7 +30,15 @@ Use the arrow keys and Enter to navigate the main menu. Each rival has lines for
 
 ## See the guardian learn
 
-Open **AI showcase** and repeat the same hand until the guardian makes a prediction. Switch hands to see how the prediction changes. The exercise uses the game’s pattern predictor without saving a fight. OpenVINO runs the separate MoveNet pose tracker.
+Open **AI Lab · The Shogun’s Mind** below **Begin story**. Choose **Guided demo** for a 40-second walkthrough with simulated inputs. The lab leaves your saved fights untouched.
+
+- **Pattern engine** draws transitions between your actions. Alternate J and K, then break the rhythm to see how the game's predictor responds.
+- **Human vs AI** gives you 20 seconds to fool the predictor with keys or paired phones. Early guesses count toward the score.
+- **Ghost duel** pits two automated fighters against each other. Change their styles and compare their blocks.
+- **Pose mirror** maps your webcam movements to the fighter with MoveNet and OpenVINO. Switch to Skeleton to inspect the joints.
+- **Intel benchmark** runs the bundled image through MoveNet on the CPU and a supported Intel GPU when available. It reports mean and 95th percentile inference times after warm-up. No camera is required.
+
+The original **AI Showcase** remains available through **Classic showcase** in the lab. Hold Shift while clicking **AI Lab** on the main menu to open the original screen directly.
 
 During play, **F2** toggles a transparent feed. IMU traces show peak linear acceleration between refreshes. Hz counts samples received by the game in the last second. The camera reports pose confidence. The AI trace shows next-hand prediction confidence, and correct reads count guesses made before a strike. A flat baseline means the guardian has no confident prediction.
 

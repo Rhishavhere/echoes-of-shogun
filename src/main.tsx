@@ -1,3 +1,5 @@
+import { Lab, LabBoundary } from "./lab";
+let inLab = false;
 import { captureViews, ViewChoice } from "./view-choice";
 import { Title } from "./title";
 import {
@@ -195,6 +197,10 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       }
     : null;
   renderer.setAnimationLoop((now) => {
+    if (inLab) {
+      last = now;
+      return;
+    }
     const rawDt = (now - last) / 1000;
     const dt = Math.max(0, Math.min(0.1, rawDt));
     last = now;
@@ -643,7 +649,15 @@ function App() {
   const [storySetup, setStorySetup] = useState<"choice" | "motion" | null>(
     null,
   );
-  const [panel, open] = useState<"Settings" | "AI showcase" | null>(null);
+  const [panel, open] = useState<"Settings" | "AI showcase" | "Lab" | null>(
+    null,
+  );
+  useEffect(() => {
+    inLab = panel === "Lab";
+    return () => {
+      inLab = false;
+    };
+  }, [panel]);
   const [lesson, train] = useState(false);
   const [chapter, select] = useState(0);
   function chooseControls() {
@@ -960,7 +974,10 @@ function App() {
             }}
             duel={start}
             motion={() => setCharacter(true)}
-            show={() => open("AI showcase")}
+            show={(event) => {
+              enable();
+              open(event.shiftKey ? "AI showcase" : "Lab");
+            }}
             help={() => setHelp(true)}
             options={() => open("Settings")}
           />
@@ -1045,7 +1062,16 @@ function App() {
           }}
         />
       )}
-      {panel && (
+      {panel === "Lab" && (
+        <LabBoundary fallback={() => open("AI showcase")}>
+          <Lab
+            sound={tone}
+            exit={() => open(null)}
+            classic={() => open("AI showcase")}
+          />
+        </LabBoundary>
+      )}
+      {panel && panel !== "Lab" && (
         <section>
           <article>
             <h2>{panel}</h2>
