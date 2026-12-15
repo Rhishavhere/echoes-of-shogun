@@ -868,3 +868,56 @@ article hr {
     transform: none;
   }
 }
+
+#overture svg {
+  fill: none;
+  stroke: currentColor;
+  animation: crestIn 1.3s ease-out both;
+}
+#overture circle {
+  stroke-dasharray: 100;
+  animation: drawCrest 1s ease-out both;
+}
+#overture {
+  animation: overture 1.85s both;
+}
+#overture > div {
+  animation: rise 1s both;
+}
+@keyframes drawCrest {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes crestIn {
+  from {
+    opacity: 0;
+    transform: rotate(-24deg) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes overture {
+  0%,
+  66% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #overture {
+    display: none !important;
+  }
+  main,
+  .challenge {
+    animation: none;
+  }
+}

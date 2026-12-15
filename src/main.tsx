@@ -644,6 +644,7 @@ function App() {
         } else if (d.phase === "menu" && !character) {
           // The same Enter press must not activate the newly focused card.
           e.preventDefault();
+          select(0);
           chooseControls();
         } else if (d.phase === "paused") pause();
       }
@@ -1008,7 +1009,9 @@ function App() {
                 </p>
                 <p>
                   Vary your attacks. The guardian learns which hand you favor.
-                  Press Esc to change views or hide the first-person inset.
+                  Press Esc to change views, sound or hand sensitivity. F2
+                  toggles the AI feed. R recenters motion. Hold Shift to run.
+                  Time a guard just before impact to extend the counter window.
                 </p>
               </>
             ) : end ? (
@@ -1034,7 +1037,11 @@ function App() {
                 )}
                 <p>{d.advice}</p>
                 {road.active && road.index === 2 && !!d.hp && (
-                  <small>Echoes of the Shogun　·　Fin</small>
+                  <small>
+                    Fin　·　Echoes of the Shogun
+                    <br />
+                    Built with Three.js　·　MoveNet　·　Intel® OpenVINO™
+                  </small>
                 )}
               </>
             ) : null}
@@ -1044,6 +1051,7 @@ function App() {
                   className="brush"
                   onClick={() => {
                     setHelp(false);
+                    select(0);
                     if (paused) pause();
                     else if (end) {
                       if (road.active && d.hp && road.index === 2) leave();

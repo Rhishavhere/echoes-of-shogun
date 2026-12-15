@@ -124,6 +124,7 @@ export class Duel {
   enemyReadReason = "alternating";
   enemyReadConfidence = 0;
   defended = -1;
+  private counterWindow = 0.72;
   learned = 0;
   cover = 0;
   notice = "";
@@ -433,7 +434,8 @@ export class Duel {
         this.recordOutcome("deflected");
         this.event("Deflected", false);
       } else {
-        const counter = this.beat > 0 && this.time - this.defended < 0.72;
+        const counter =
+          this.beat > 0 && this.time - this.defended < this.counterWindow;
         if (counter) this.counters++;
         this.chain =
           this.time - this.lastHit < 1.45 && this.lastHand !== this.side
@@ -514,6 +516,7 @@ export class Duel {
         this.evade > 0.17 && this.direction === this.enemySide;
       if (cleanEvade) {
         this.defended = this.time;
+        this.counterWindow = 0.72;
         this.response(this.dodgeAt);
         this.dodges++;
         this.recordAction("E");
@@ -531,6 +534,7 @@ export class Duel {
         this.event("Clipped", true);
       } else if (this.guard) {
         this.defended = this.time;
+        this.counterWindow = 0.72;
         this.guards++;
         this.recordAction("G");
         this.recordOutcome("guarded");
@@ -538,6 +542,7 @@ export class Duel {
         const perfect = this.time - this.guardAt <= 0.16;
         if (perfect) {
           this.perfectGuards++;
+          this.counterWindow = 1.05;
           this.recoil = 0.25;
         }
         this.event(perfect ? "Perfect guard" : "Guarded", false);
