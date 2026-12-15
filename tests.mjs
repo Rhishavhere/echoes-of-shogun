@@ -928,3 +928,34 @@ test("Marshal enters his second phase once at half health in story mode", () => 
   assert.ok(d.secondWind && d.phaseCue > 0);
   assert.equal(d.consumeSounds().filter((s) => s === "phase").length, 1);
 });
+
+test("perfect guard extends the counter opportunity for a delayed response", () => {
+  for (const perfect of [false, true]) {
+    const d = new Duel();
+    d.phase = "fight";
+    d.next = 0.68;
+    advance(d, 34, !perfect);
+    advance(d, 7, true);
+    d.next = 5;
+    advance(d, 35, false);
+    d.strike(-1);
+    advance(d, 17, false);
+    assert.equal(d.counters, Number(perfect));
+  }
+});
+test("live forecasts do not train the guardian or inflate correct reads", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.practiceMode = true;
+  for (let i = 0; i < 6; i++) {
+    d.strike(1);
+    advance(d, 36, false);
+  }
+  const before = d.readScore;
+  const history = [...d.actionHistory];
+  for (let sample = 0; sample < 100; sample++) assert.equal(d.forecast.side, 1);
+  assert.deepEqual(d.readScore, before);
+  assert.deepEqual(d.actionHistory, history);
+  d.strike(-1);
+  assert.deepEqual(d.readScore, [before[0], before[1] + 1]);
+});
