@@ -1,3 +1,4 @@
+import { contact, replayStart } from "./replay.ts";
 import { settings } from "./settings";
 export function score(ctx: AudioContext) {
   const master = ctx.createGain();
@@ -40,6 +41,20 @@ export function score(ctx: AudioContext) {
   let beat = 0,
     next = 0,
     storm = -1;
+  const phrase = [
+    [0, 0],
+    [0.48, 7],
+    [replayStart, 12],
+    [1.36, 14],
+    [1.78, 19],
+    [2.2, 14],
+    [2.61, 12],
+    [2.99, 7],
+    [contact, 0],
+    [contact + 0.42, 7],
+    [contact + 0.83, 12],
+  ];
+  let lastCue = -1;
   function update(
     t: number,
     chapter: number,
@@ -47,12 +62,30 @@ export function score(ctx: AudioContext) {
     active: boolean,
     muted: boolean,
     rush: boolean,
+    finish: number | null = null,
   ) {
     master.gain.setTargetAtTime(
-      muted ? 0 : settings.volume * (active ? 1 : 0.22),
+      muted ? 0 : settings.volume * (active || finish !== null ? 1 : 0.22),
       ctx.currentTime,
       0.035,
     );
+    if (finish !== null) {
+      // Use the film clock so a skipped replay cannot leave scheduled notes.
+      const base = chapter === 1 ? 146.83 : 196;
+      for (const [at, semitones] of phrase) {
+        if (at <= lastCue || at > finish) continue;
+        const n = base * 2 ** (semitones / 12);
+        tone(n * 1.004, n, 1.7, 0.115);
+        tone(n * 2, n * 2.001, 1.03, 0.044);
+        if (at === 0 || at === replayStart || at === contact) {
+          tone(base * 0.5, base * 0.498, 2.9, 0.17);
+          tone(122, 42, 0.56, 0.23);
+        }
+      }
+      lastCue = finish;
+      return;
+    }
+    lastCue = -1;
     if (!active) return;
     if (chapter === 1 && t % 9 > 1.55 && Math.floor(t / 9) !== storm) {
       storm = Math.floor(t / 9);

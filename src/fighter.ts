@@ -440,6 +440,18 @@ export function fighter(
       dt = 1 / 60,
     ) {
       const blend = 1 - Math.exp(-dt * ARM_SMOOTHING_RATE);
+      // Drop invalid tracker frames before they poison the smoothed joints.
+      if (
+        control &&
+        (!Number.isFinite(control.lean) ||
+          !Number.isFinite(control.drop) ||
+          control.hands.some(
+            (hand) =>
+              hand &&
+              ![hand.x, hand.y, hand.z, hand.roll].every(Number.isFinite),
+          ))
+      )
+        control = undefined;
       lean += ((control?.lean ?? 0) - lean) * blend;
       drop += ((control?.drop ?? 0) - drop) * blend;
       // Follow measured reach independently of the combat cooldown.

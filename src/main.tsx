@@ -1,6 +1,7 @@
 import { Title } from "./title";
 import {
   Replay,
+  frameReplay,
   replayStart,
   replayEnd,
   replayTime,
@@ -176,7 +177,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     : null;
   renderer.setAnimationLoop((now) => {
     const rawDt = (now - last) / 1000;
-    const dt = Math.min(0.1, rawDt);
+    const dt = Math.max(0, Math.min(0.1, rawDt));
     last = now;
     if (timing) {
       const frameMs = rawDt * 1000;
@@ -192,6 +193,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       d.phase === "fight" || d.phase === "travel" || d.phase === "intro",
       muted,
       d.secondWind,
+      d.phase === "end" && d.hp > 0 && road.fall < replayEnd ? road.fall : null,
     );
     acc += Math.max(0, dt - hold);
     hold = Math.max(0, hold - dt);
@@ -294,6 +296,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       title,
     );
     replay.restore();
+    player.root.visible = true;
     player.animate(
       elapsed,
       preview ? practice : title ? titlePose : d,
@@ -378,8 +381,8 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       player.root.rotation.y = -2.24 + 0.035 * Math.sin(elapsed * 0.7);
     }
     cam.position.z += stage;
-    guardian.root.rotation.x = 0;
-    player.root.rotation.x = 0;
+    guardian.root.rotation.set(0, guardian.root.rotation.y, 0);
+    player.root.rotation.set(0, player.root.rotation.y, 0);
     if (walking) {
       guardian.root.visible = false;
       arena.rotation.y = 0;
@@ -428,27 +431,13 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       const time = replayTime(road.fall);
       replay.show(d.time + time);
       impact = time < 0 ? 0 : Math.max(0, 0.16 - time);
-      const travel = T.MathUtils.smootherstep(
+      frameReplay(
+        cam,
+        arena,
+        stage,
         road.fall,
-        replayStart,
-        replayEnd,
+        settings.shake && !reduce.matches,
       );
-      const close = settings.shake ? Math.exp(-time * time * 3) : 0;
-      const azimuth = settings.shake ? -0.63 + 1.15 * travel : 0;
-      const radius = (3.65 - 1.04 * close) * Math.max(1, 1.22 / cam.aspect);
-      if (view.side)
-        cam.position.set(
-          Math.sin(azimuth) * radius,
-          1.03 + 0.33 * travel,
-          stage + Math.cos(azimuth) * radius,
-        );
-      else
-        cam.position.set(
-          Math.cos(azimuth) * radius,
-          1.03 + 0.33 * travel,
-          stage + Math.sin(azimuth) * radius,
-        );
-      cam.lookAt(0, 1.06 + 0.18 * close, stage);
     }
     sparks.visible =
       impact > 0 &&
@@ -494,6 +483,32 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       sparks.instanceMatrix.needsUpdate = true;
       if (sparks.instanceColor) sparks.instanceColor.needsUpdate = true;
     }
+    // A frame always begins with a full-size main pass, even after resize or
+    // toggling the inset. Layer 1 contains the player torso and head.
+    // Account for a lunge or sideways lean near the edge at narrow aspect ratios.
+    let zoom = 1;
+    if (d.phase === "fight" || playing || (d.phase === "paused" && !walking)) {
+      cam.updateMatrixWorld();
+      for (const rig of [player, guardian]) {
+        rig.head.getWorldPosition(focus);
+        focus.applyMatrix4(cam.matrixWorldInverse);
+        const span = -focus.z * Math.tan((cam.fov * Math.PI) / 360);
+        zoom = Math.min(
+          zoom,
+          (span * cam.aspect * 0.94) / (Math.abs(focus.x) + 0.29),
+          (span * 0.88) / (Math.abs(focus.y) + 0.205),
+        );
+      }
+    }
+    zoom = Math.max(0.55, zoom);
+    if (cam.zoom !== zoom) {
+      cam.zoom = zoom;
+      cam.updateProjectionMatrix();
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, innerWidth, innerHeight);
+    cam.layers.set(0);
+    cam.layers.enable(1);
     renderer.render(scene, cam);
     let totalCalls = renderer.info.render.calls;
     let totalTriangles = renderer.info.render.triangles;
@@ -514,9 +529,12 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
         renderer.setScissor(left, bottom, width, height);
         renderer.setViewport(left, bottom, width, height);
         renderer.setScissorTest(true);
-        renderer.render(scene, eyes);
-        renderer.setScissorTest(false);
-        renderer.setViewport(0, 0, innerWidth, innerHeight);
+        try {
+          renderer.render(scene, eyes);
+        } finally {
+          renderer.setScissorTest(false);
+          renderer.setViewport(0, 0, innerWidth, innerHeight);
+        }
         totalCalls += renderer.info.render.calls;
         totalTriangles += renderer.info.render.triangles;
       }

@@ -1002,3 +1002,44 @@ test("rival responds to the observed hand without repeating or talking in practi
   }
   assert.equal(d.rival.getLine(d.time), "");
 });
+
+import { frameReplay, replayStart, replayEnd } from "./src/replay.ts";
+test("cinematic framing is independent of the last camera and includes both fighters", () => {
+  const cam = new THREE.PerspectiveCamera(46, 16 / 9, 0.05, 80);
+  const arena = new THREE.Group();
+  for (const stage of [42, 21, 0]) {
+    arena.position.z = stage;
+    for (let t = replayStart; t < replayEnd; t += 0.04) {
+      for (const yaw of [0, Math.PI / 2]) {
+        arena.rotation.y = yaw;
+        frameReplay(cam, arena, stage, t, true);
+        cam.updateMatrixWorld();
+        for (const x of [-0.82, 1.1]) {
+          const face = arena
+            .localToWorld(new THREE.Vector3(x, 1.62, 0))
+            .project(cam);
+          assert.ok(
+            Math.abs(face.x) < 0.92 && Math.abs(face.y) < 0.84 && face.z < 1,
+          );
+        }
+      }
+    }
+  }
+});
+test("invalid tracking data cannot poison the following frames", () => {
+  const f = fighter(new THREE.Scene(), false);
+  const d = new Duel();
+  f.animate(1, d, 1, {
+    lean: NaN,
+    drop: Infinity,
+    free: true,
+    hands: [null, null],
+  });
+  f.animate(2, d, 1);
+  assert.ok(
+    f.head
+      .getWorldPosition(new THREE.Vector3())
+      .toArray()
+      .every(Number.isFinite),
+  );
+});

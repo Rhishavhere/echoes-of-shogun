@@ -13,6 +13,28 @@ export function replayTime(clock: number) {
   return 0.1375 + (t - 0.55) * 0.85;
 }
 
+// Poses are recorded in arena space, independent of the selected gameplay view.
+export function frameReplay(
+  cam: T.PerspectiveCamera,
+  arena: T.Group,
+  stage: number,
+  clock: number,
+  dynamic: boolean,
+) {
+  const time = replayTime(clock);
+  const travel = T.MathUtils.smootherstep(clock, replayStart, replayEnd);
+  const close = dynamic ? Math.exp(-time * time * 3) : 0;
+  const angle = dynamic ? -0.5 + 0.87 * travel : 0;
+  const radius = 3.52 - 0.6 * close;
+  arena.rotation.set(0, Math.PI / 2, 0);
+  cam.position.set(
+    Math.min(2.96, Math.cos(angle) * radius),
+    1.12 + 0.32 * travel,
+    stage + Math.sin(angle) * radius,
+  );
+  cam.lookAt(0, 1.04 + 0.16 * close, stage - 0.16 * close);
+}
+
 // Only skeletal transforms are recorded. Never store camera pixels, phone
 // packets, or Duel instances, and never run combat a second time.
 export class Replay {
