@@ -115,6 +115,7 @@ export function world(scene: T.Scene) {
     s.position.set(x, y, z);
     s.scale.setScalar(size);
     scene.add(s);
+    return s;
   }
   const moon = new T.Mesh(
     new T.CircleGeometry(3.2, 72),
@@ -122,7 +123,39 @@ export function world(scene: T.Scene) {
   );
   moon.position.set(13, 10, -35);
   scene.add(moon);
-  glow(13, 10, -34, 23, "#ffe8bb", 0.95);
+  const haloLight = glow(13, 10, -34, 23, "#ffe8bb", 0.95);
+  const petal = new T.Shape();
+  petal.moveTo(0, -0.3);
+  for (const s of [1, -1]) {
+    const points = [
+      [0.12, -0.24],
+      [0.74, -0.29],
+      [0.53, -0.07],
+      [1, 0.37],
+      [0.51, 0.31],
+      [0.49, 0.62],
+      [0.21, 0.4],
+      [0, 1.25],
+    ];
+    if (s === -1) points.reverse();
+    for (const [x, y] of points) petal.lineTo(x * s, y);
+  }
+  petal.closePath();
+  const maples = new T.InstancedMesh(
+    new T.ShapeGeometry(petal),
+    new T.MeshBasicMaterial({ side: T.DoubleSide }),
+    52,
+  );
+  maples.frustumCulled = false;
+  for (let n = 0; n < 52; n++)
+    maples.setColorAt(
+      n,
+      new T.Color([0xf04c20, 0xa21913, 0xff952c, 0xe13409][n % 4]),
+    );
+  scene.add(maples);
+  const rim = new T.DirectionalLight(0xff8137, 3);
+  rim.position.set(2, 2, -4);
+  scene.add(rim);
   const dark = "#231a25",
     red = "#ff421d",
     gold = "#f8ac4a",
@@ -903,7 +936,14 @@ export function world(scene: T.Scene) {
   const lightBlue = new T.Color();
   const fog = scene.fog as T.FogExp2,
     sky = scene.background as T.Color;
-  return (t: number, zFocus = 0, goal?: number, chapter = -1, flash = 0) => {
+  return (
+    t: number,
+    zFocus = 0,
+    goal?: number,
+    chapter = -1,
+    flash = 0,
+    title = false,
+  ) => {
     const low = settings.quality === "Performance";
     sun.castShadow = settings.quality === "High";
     sun.position.z = zFocus - 6;
@@ -985,7 +1025,40 @@ export function world(scene: T.Scene) {
     halo.position.z = goal ?? 0;
     marker.children[0].rotation.z = t;
     drift.position.z = zFocus;
-    moon.position.set(8, 7, zFocus - 35);
+    maples.visible = rim.visible = title;
+    if (title) {
+      sky.setHex(0xefa167);
+      fog.color.setHex(0x784754);
+      fog.density = 0.076;
+      sun.color.setHex(0xffba72);
+      moon.position.set(0.56, 4.1, -9);
+      moon.scale.setScalar(0.58);
+      moon.material.color.setHex(0xffd18a);
+      haloLight.position.set(0.56, 4.1, -8.8);
+      haloLight.scale.setScalar(14);
+      haloLight.material.color.setHex(0xff6731);
+      for (let j = 0; j < 52; j++) {
+        const z = -4.3 + ((j * 3.73) % 6.4);
+        const p = (t * (0.12 + (j % 7) * 0.008) + j * 0.37) % 1;
+        dummy.position.set(
+          -4 + ((j * 1.837 + t * 0.45) % 8) + 0.34 * Math.sin(t + j),
+          4.1 - 4.6 * p,
+          z,
+        );
+        dummy.rotation.set(t + j * 0.42, j + t * 0.84, t * 0.51 + j);
+        dummy.scale.setScalar(0.019 + (j % 6) * 0.006);
+        dummy.updateMatrix();
+        maples.setMatrixAt(j, dummy.matrix);
+      }
+      maples.instanceMatrix.needsUpdate = true;
+    } else {
+      moon.position.set(8, 7, zFocus - 35);
+      moon.scale.setScalar(1);
+      moon.material.color.setHex(0xfff6d6);
+      haloLight.position.set(13, 10, -34);
+      haloLight.scale.setScalar(23);
+      haloLight.material.color.setHex(0xffe8bb);
+    }
     if (!drift.visible) return;
 
     for (let i = 0; i < seeds.length; i++) {

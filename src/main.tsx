@@ -1,3 +1,4 @@
+import { Title } from "./title";
 import {
   Replay,
   replayStart,
@@ -120,6 +121,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     shadow = shadowTexture(),
     player = fighter(arena, false, shadow),
     guardian = fighter(arena, true, shadow);
+  const titlePose = new Duel();
   const replay = new Replay(player.root, guardian.root);
   function resize() {
     renderer.shadowMap.enabled = settings.quality === "High";
@@ -137,6 +139,13 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
   }
   resize();
   window.addEventListener("resize", resize);
+  const pointer = new T.Vector2(),
+    sway = new T.Vector2();
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function moveTitle(e: PointerEvent) {
+    pointer.set(e.clientX / innerWidth - 0.5, e.clientY / innerHeight - 0.5);
+  }
+  window.addEventListener("pointermove", moveTitle);
   let hold = 0,
     last = performance.now(),
     elapsed = 0,
@@ -273,6 +282,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     const walking = d.phase === "travel" || (d.phase === "paused" && traveling);
     const stage = road.active ? road.chapter.z : 0;
     arena.position.z = walking ? road.z : stage;
+    const title = d.phase === "menu" && !preview;
     drift(
       elapsed,
       arena.position.z,
@@ -281,11 +291,12 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       road.active && road.index === 1 && settings.shake
         ? Math.max(0, 1 - 4 * Math.abs((elapsed % 9) - 1.3))
         : 0,
+      title,
     );
     replay.restore();
     player.animate(
       elapsed,
-      preview ? practice : d,
+      preview ? practice : title ? titlePose : d,
       preview ? 1 : mix,
       preview || d.phase === "fight" || d.phase === "paused"
         ? motion
@@ -345,6 +356,26 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
         3.47,
       );
       cam.rotation.set(-0.071, 0, 0);
+    }
+    if (title) {
+      guardian.root.visible = false;
+      sway.lerp(pointer, 1 - Math.exp(-dt * 3));
+      const x = reduce.matches
+        ? 0
+        : sway.x * 0.23 + Math.sin(elapsed * 0.36) * 0.045;
+      const y = reduce.matches ? 0 : sway.y * 0.115;
+      const distance =
+        2.45 + (reduce.matches ? 0 : Math.cos(elapsed * 0.41) * 0.04);
+      cam.position.set(-0.45 + x, 1.16 + y, distance + 0.47);
+      cam.rotation.set(0.083 + y * 0.16, 0.057 + x * 0.12, 0, "YXZ");
+      player.root.position.set(
+        -0.45 +
+          2.45 *
+            (Math.tan((cam.fov * Math.PI) / 360) * cam.aspect * 0.55 - 0.057),
+        0,
+        0.47,
+      );
+      player.root.rotation.y = -2.24 + 0.035 * Math.sin(elapsed * 0.7);
     }
     cam.position.z += stage;
     guardian.root.rotation.x = 0;
@@ -558,6 +589,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
   });
   return () => {
     window.removeEventListener("resize", resize);
+    window.removeEventListener("pointermove", moveTitle);
     renderer.setAnimationLoop(null);
     renderer.dispose();
     resetFighters = undefined;
@@ -704,7 +736,7 @@ function App() {
         } else if (d.phase === "menu" && !character) {
           // The same Enter press must not activate the newly focused card.
           e.preventDefault();
-          select(0);
+          select(settings.checkpoint);
           chooseControls();
         } else if (d.phase === "paused") pause();
       }
@@ -753,7 +785,13 @@ function App() {
         {settings.feed && view.inset && phase === "fight" && <Echo d={d} />}
       </div>
       <div
-        className={menu ? "shade menu" : "shade"}
+        className={
+          menu
+            ? character || camera || lesson
+              ? "shade menu"
+              : "shade menu title-shade"
+            : "shade"
+        }
         onPointerDown={(e) => {
           if (d.phase === "travel") {
             if (road.cinematic) {
@@ -799,6 +837,7 @@ function App() {
 
       {menu && storySetup === "choice" && (
         <ControlChoice
+          chapter={chapter}
           keyboard={() => {
             setStorySetup(null);
             journey(chapter);
@@ -858,55 +897,25 @@ function App() {
           />
         </div>
       )}
-      {menu && !panel && !lesson && !camera && !character && !storySetup && (
-        <main>
-          <div className="crest">
-            <svg viewBox="0 0 80 80">
-              <circle cx="40" cy="40" r="36" />
-              <circle cx="40" cy="40" r="32" />
-              {[0, 72, 144, 216, 288].map((a) => (
-                <path
-                  key={a}
-                  transform={"rotate(" + a + " 40 40)"}
-                  d="M40 36 Q20 19 40 12 Q60 19 40 36 M40 30V19"
-                />
-              ))}
-            </svg>
-          </div>
-          <h1>
-            Echoes<span>of the</span>Shogun
-          </h1>
-          <div className="choices">
-            {settings.checkpoint > 0 && (
-              <button
-                onClick={() => {
-                  select(settings.checkpoint);
-                  chooseControls();
-                }}
-              >
-                Continue · Chapter {settings.checkpoint + 1}
-              </button>
-            )}
-            <button
-              className="brush"
-              onClick={() => {
-                select(0);
-                chooseControls();
-              }}
-            >
-              Begin story　⟶
-            </button>
-            <button onClick={() => setCharacter(true)}>
-              Character · Motion setup
-            </button>
-            <br />
-            <button onClick={start}>Quick duel</button>
-            <button onClick={() => open("AI showcase")}>AI showcase</button>
-            <button onClick={() => open("Settings")}>Settings</button>
-            <button onClick={() => setHelp(true)}>How to play</button>
-          </div>
-        </main>
-      )}
+      {menu &&
+        !help &&
+        !panel &&
+        !lesson &&
+        !camera &&
+        !character &&
+        !storySetup && (
+          <Title
+            begin={(i) => {
+              select(i);
+              chooseControls();
+            }}
+            duel={start}
+            motion={() => setCharacter(true)}
+            show={() => open("AI showcase")}
+            help={() => setHelp(true)}
+            options={() => open("Settings")}
+          />
+        )}
       {phase === "intro" && road.active && (
         <div className="challenge">“{road.chapter.challenge}”</div>
       )}
@@ -1185,7 +1194,7 @@ function App() {
         !help &&
         !storySetup && (
           <footer>
-            <span>◆　 Shrine forest</span>
+            <span>◆　Shrine forest</span>
             <button
               aria-label="Toggle sound"
               onClick={() => {

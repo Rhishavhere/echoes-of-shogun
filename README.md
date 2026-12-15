@@ -26,6 +26,8 @@ Follow the gold diamond through **The Moon Gate**, cross the **Bridge of Ash** a
 | --- | --- |
 | ![The Wanderer crosses a red bridge toward a gold waypoint at the shrine](screenshots/shrine-road.jpg) | ![An over-the-shoulder duel with a first-person view in the upper right](screenshots/ferryman.jpg) |
 
+Use the arrow keys and Enter to navigate the main menu. Each rival has lines for habits they observe during combat, including repeated strikes and changes of rhythm. Winning a duel plays a slow-motion replay of the final exchange. Press Enter, Space or Escape to skip it. The replay keeps a rolling buffer of character poses in memory and never stores webcam frames.
+
 ## See the guardian learn
 
 Open **AI showcase** and repeat the same hand until the guardian makes a prediction. Switch hands to see how the prediction changes. The exercise uses the game’s pattern predictor without saving a fight. OpenVINO runs the separate MoveNet pose tracker.

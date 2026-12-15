@@ -5,7 +5,7 @@ const modes = [
     name: "Keyboard / Mouse",
     description:
       "Walk with WASD. Click to strike, hold Space to guard and tap A or D to evade.",
-    action: "Start chapter I",
+    action: "Start chapter",
   },
   {
     name: "BodyCam / Phone Controllers",
@@ -58,10 +58,12 @@ function Landscape({ moon }: { moon: boolean }) {
 }
 
 export function ControlChoice({
+  chapter,
   keyboard,
   motion,
   back,
 }: {
+  chapter: number;
   keyboard: () => void;
   motion: () => void;
   back: () => void;
@@ -118,7 +120,10 @@ export function ControlChoice({
                 </svg>
                 <strong>{mode.name}</strong>
                 <span>{mode.description}</span>
-                <b>{mode.action}　⟶</b>
+                <b>
+                  {mode.action}
+                  {i === 0 ? " " + ["I", "II", "III"][chapter] : ""}　⟶
+                </b>
               </span>
             </button>
           ))}

@@ -1,0 +1,177 @@
+.title-screen {
+  top: 48%;
+  left: 6.2vw;
+  width: min(38vw, 66vh);
+  text-align: center;
+}
+.title-screen h1 {
+  font-size: min(7.36vw, 12.85vh);
+  margin: 1.8vh 0 4.1vh;
+  font-weight: normal;
+  line-height: 0.86;
+  letter-spacing: 0.038em;
+  color: #fff2d1;
+  background: linear-gradient(
+    169deg,
+    #ffe4b0,
+    #fffcec 32%,
+    #ffebc9 64%,
+    #d19b55
+  );
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 4px 10px #08091288);
+}
+.title-screen h1 span {
+  font-size: 0.29em;
+  letter-spacing: 0.14em;
+  margin: 0.34em 0 0.41em;
+  -webkit-text-fill-color: #ffc579;
+}
+.mon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1vw;
+  color: #fbd48f;
+}
+.mon:before,
+.mon:after {
+  content: "";
+  width: 4.7vw;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #efb975);
+}
+.mon:after {
+  transform: rotate(180deg);
+}
+.mon svg {
+  width: clamp(32px, 6.8vh, 86px);
+  margin: 0;
+  stroke-width: 2;
+}
+.title-screen nav {
+  width: min(31vw, 53vh);
+  margin: auto;
+  display: grid;
+  gap: 0.32vh;
+}
+.title-screen nav button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  position: relative;
+  height: clamp(30px, 5.55vh, 76px);
+  padding: 0 0 0 12%;
+  font-size: clamp(10px, min(1.03vw, 1.85vh), 22px);
+  letter-spacing: 0.155em;
+  text-shadow: 0 1px 5px #000;
+  white-space: nowrap;
+}
+.title-screen nav button:before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: linear-gradient(98deg, #95210e, #c33921 61%, #95281766);
+  clip-path: polygon(
+    2% 10%,
+    33% 6%,
+    16% 3%,
+    98% 2%,
+    94% 11%,
+    100% 14%,
+    97% 40%,
+    99% 70%,
+    94% 82%,
+    97% 91%,
+    61% 94%,
+    75% 98%,
+    1% 94%,
+    6% 86%,
+    0 83%,
+    3% 51%,
+    0 22%,
+    6% 17%
+  );
+  z-index: -1;
+  opacity: 0;
+  transform: scaleX(0.55);
+  transform-origin: left;
+  transition: 0.22s;
+}
+.title-screen nav button:after {
+  content: "";
+  position: absolute;
+  right: 9%;
+  border: 1px solid #ffdc9f;
+  transform: rotate(45deg);
+  width: 6px;
+  height: 6px;
+  opacity: 0;
+}
+.title-screen nav button svg {
+  color: #edc282;
+  width: 1.55em;
+  margin-right: 1.32em;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-width: 1.5;
+}
+.title-screen nav button:is(:hover, :focus-visible),
+.title-screen nav:not(:has(:hover, :focus-visible)) button:first-child {
+  transform: translateX(0.5vw);
+  color: #fff9e5;
+  isolation: isolate;
+}
+.title-screen nav button:is(:hover, :focus-visible):before,
+.title-screen nav button:is(:hover, :focus-visible):after,
+.title-screen nav:not(:has(:hover, :focus-visible)) button:first-child:before,
+.title-screen nav:not(:has(:hover, :focus-visible)) button:first-child:after {
+  opacity: 1;
+  transform: none;
+}
+.title-screen nav button:after {
+  rotate: 45deg;
+}
+.utilities {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1.8vh;
+  gap: 1vw;
+}
+.utilities button {
+  padding: 1vh 0.7vw;
+  font-size: clamp(10px, 0.83vw, 17px);
+  color: #f4d5a7;
+}
+.utilities i {
+  width: 4px;
+  height: 4px;
+  rotate: 45deg;
+  background: #d38642;
+}
+@media (max-aspect-ratio: 4/3) {
+  .title-screen {
+    left: 4vw;
+    width: 45vw;
+  }
+  .title-screen nav {
+    width: 44vw;
+  }
+  .title-screen h1 {
+    font-size: 8.8vw;
+  }
+}
+@media (max-height: 560px) {
+  .title-screen nav button {
+    height: 5.4vh;
+  }
+  .title-screen h1 {
+    margin: 1vh 0 2.5vh;
+  }
+  .utilities {
+    margin-top: 1vh;
+  }
+}

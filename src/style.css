@@ -41,8 +41,7 @@ h1 {
   margin: 3vh auto 6vh;
   text-shadow: 0 3px 24px #000;
 }
-h1 span,
-.crest {
+h1 span {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -57,16 +56,13 @@ h1 span {
   margin: 0.22em 0 0.35em;
 }
 h1 span:before,
-h1 span:after,
-.crest:before,
-.crest:after {
+h1 span:after {
   content: "";
   background: linear-gradient(90deg, transparent, #e6b472);
   width: 6vw;
   height: 1px;
 }
-h1 span:after,
-.crest:after {
+h1 span:after {
   transform: scaleX(-1);
 }
 svg {
@@ -77,10 +73,7 @@ svg {
   vertical-align: middle;
   margin-right: 12px;
 }
-.crest svg {
-  width: min(5.8vw, 9vh);
-  margin: 0;
-}
+
 button,
 small,
 footer,
@@ -1015,4 +1008,17 @@ article hr {
   letter-spacing: 0.25em;
   color: #ffd69c;
   margin-bottom: 0.4em;
+}
+
+.title-shade {
+  background:
+    linear-gradient(
+      90deg,
+      #030914fc 0%,
+      #06111ef0 18%,
+      #071422b3 35%,
+      transparent 65%
+    ),
+    linear-gradient(transparent 65%, #070914b8),
+    radial-gradient(ellipse, transparent 43%, #130e1c88);
 }
