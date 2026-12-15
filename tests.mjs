@@ -1115,3 +1115,34 @@ test("counterattacks still reward timing and repeated losses soften later rounds
     assert.equal(d.retries, 0);
   }
 });
+
+import { Mind, Challenge, Simulation } from "./src/lab-model.ts";
+test("lab inputs teach the live predictor without modifying saved memory", () => {
+  const m = new Mind();
+  const copy = JSON.stringify(m.memory);
+  for (let n = 0; n < 8; n++) m.add("L");
+  assert.equal(m.forecast.side, -1);
+  assert.equal(m.transitions.L.left, 7);
+  m.add("R");
+  assert.equal(m.lastCorrect, false);
+  assert.equal(JSON.stringify(m.memory), copy);
+});
+test("challenge locks the guess before input, filters repeats and ends at 20 seconds", () => {
+  const c = new Challenge();
+  c.start(150);
+  const hand = c.locked === 1 ? "R" : "L";
+  assert.equal(c.hit(hand, 151), true);
+  assert.equal(c.mind.correct, 1);
+  assert.equal(c.hit(hand, 200), false);
+  assert.equal(c.hit(hand, 20150), false);
+  assert.equal(c.state, "done");
+});
+test("adaptive simulation learns, blocks and restarts without a battle save", () => {
+  const sim = new Simulation();
+  for (let t = 0; t < 60000; t += 50) sim.step(t);
+  assert.ok(sim.done);
+  assert.ok(sim.minds[1].correct > 0);
+  sim.reset();
+  assert.deepEqual(sim.hp, [100, 100]);
+  assert.equal(sim.turn, 0);
+});
