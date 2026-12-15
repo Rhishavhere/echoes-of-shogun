@@ -12,7 +12,9 @@ The Windows x64 edition is a single executable. It includes the game, Python, In
 
 1. Open **Echoes of the Shogun.exe**. If you received `Echoes-Windows-x64.zip`, extract it first. GitHub’s **Download ZIP** contains the source code. To create the executable from a clone, follow [Build from source](#build-from-source).
 2. Allow about 700 MB of free space for the first launch. The game unpacks its files under `%LOCALAPPDATA%\Echoes of the Shogun` and restores missing files on subsequent launches.
-3. Choose **Begin story** for the campaign, **Quick duel** for an immediate fight, or **Character · Motion setup** to pair phones and practice before starting the story.
+3. Choose **Begin story**, then pick **Keyboard / Mouse** to enter the first chapter or **BodyCam / Phone Controllers** to set up motion. You can click a card, press 1 or 2, or use the arrow keys and Enter. **Quick duel** starts a fight immediately.
+
+![Two control cards showing the Wanderer in a sunset stance and a moonlit strike](screenshots/story-controls.jpg)
 
 ## The road to the shrine
 
@@ -24,11 +26,35 @@ Follow the gold diamond through **The Moon Gate**, cross the **Bridge of Ash** a
 | --- | --- |
 | ![The Wanderer crosses a red bridge toward a gold waypoint at the shrine](screenshots/shrine-road.jpg) | ![An over-the-shoulder duel with a first-person view in the upper right](screenshots/ferryman.jpg) |
 
+Use the arrow keys and Enter to navigate the main menu. Each rival has lines for habits they observe during combat, including repeated strikes and changes of rhythm. Winning a duel plays a slow-motion replay of the final exchange. Press Enter, Space or Escape to skip it. The replay keeps a rolling buffer of character poses in memory and never stores webcam frames.
+
+## See the guardian learn
+
+Open **AI Lab · The Shogun’s Mind** below **Begin story**. Choose **Guided demo** for a 40-second walkthrough with simulated inputs. The lab leaves your saved fights untouched.
+
+- **Pattern engine** draws transitions between your actions. Alternate J and K, then break the rhythm to see how the game's predictor responds.
+- **Human vs AI** gives you 20 seconds to fool the predictor with keys or paired phones. Early guesses count toward the score.
+- **Ghost duel** pits two automated fighters against each other. Change their styles and compare their blocks.
+- **Pose mirror** maps your webcam movements to the fighter with MoveNet and OpenVINO. Switch to Skeleton to inspect the joints.
+- **Intel benchmark** runs the bundled image through MoveNet on the CPU and a supported Intel GPU when available. It reports mean and 95th percentile inference times after warm-up. No camera is required.
+
+The original **AI Showcase** remains available through **Classic showcase** in the lab. Hold Shift while clicking **AI Lab** on the main menu to open the original screen directly.
+
+During play, **F2** toggles a transparent feed. IMU traces show peak linear acceleration between refreshes. Hz counts samples received by the game in the last second. The camera reports pose confidence. The AI trace shows next-hand prediction confidence, and correct reads count guesses made before a strike. A flat baseline means the guardian has no confident prediction.
+
+Each story opponent takes less damage than the last. A regular hit deals 14, 10 and 8 damage respectively. A counter adds 6 and an alternating chain adds up to 2. After two defeats in the same encounter, retries grant stronger hits, more recovery time and less incoming damage. The bonus resets at the next chapter.
+
+After a duel, the Sensei grades accuracy, defense and health. Reaction time averages successful defenses started during a warning. A guard held before the warning earns no timing sample. Alternate hands to build a chain. A perfect guard extends your counter window.
+
+**Continue** resumes your saved chapter. Starting a new story replaces that checkpoint. Use **Settings** to adjust volume, hand sensitivity and impact shake. Performance reduces rendering resolution. High adds dynamic fighter shadows.
+
 ## Controls
 
 | Action | Keyboard and mouse | Motion controls |
 | --- | --- | --- |
 | Walk | WASD or hold the mouse button and steer | Slide the **WALK** pad on either phone |
+| Sprint | Hold Shift while moving | Slide the pad to its edge |
+| Recenter motion | R | Recenter on the phone |
 | Strike left or right | J or K, or left or right click | Move the corresponding phone forward, then return to neutral |
 | Guard | Hold Space | Raise a hand |
 | Evade | Tap A or D in the indicated direction | Lean left or right, or duck |
@@ -39,11 +65,11 @@ Follow the gold diamond through **The Moon Gate**, cross the **Bridge of Ash** a
 
 **Try a counter.** When the incoming attack warning appears, hold Space. As soon as you see **Guarded**, release Space and strike. A well-timed counter deals extra damage. If the guardian starts anticipating your right hand, change the sequence that leads into your next punch.
 
-Duels open in third person with a first-person inset. In the pause menu you can hide the inset or switch to the **Side view (2D)** camera.
+After the Gatekeeper enters, choose **Shoulder view** (1) or **Side view** (2). The fight waits for your choice. Shoulder view is recommended for physical play. Press **V** during a duel to switch views, or use the pause menu to change the view and toggle the first-person inset. Your choice carries through retries and later chapters. Quick Duel skips this prompt.
 
 ## Motion setup
 
-Open **Character · Motion setup**. You can practice with one phone, use two for independent hands, or add a webcam for evasions. The phones and camera work together during the same fight.
+Choose **Begin story → BodyCam / Phone Controllers** or open **Character · Motion setup** for practice. You can use one phone, use two for independent hands, or add a webcam for evasions. The phones and camera work together during the same fight.
 
 ### Pair one or two phones
 
@@ -65,13 +91,13 @@ If your network isolates devices or your phone restricts certificate installatio
 
 ### Add camera evasion
 
-Select **Add camera evasion**, position your face and shoulders in view, then press **Calibrate**. Hold still during the countdown. Lean or dip, return to center, and check the preview before choosing **Begin story**.
+Select **Add camera evasion**. Use the live preview to center your face and both shoulders. If you see the wrong camera, change **Camera input**. When OpenVINO detects all three points, press **Calibrate** and hold still during the countdown. Lean or dip, then return to center before choosing **Begin story**.
 
 Camera tracking handles evasion. Your phones remain available for striking and guarding. If you prefer, combine the camera with keyboard attacks.
 
 ## Intel OpenVINO
 
-The Windows build runs **MoveNet SinglePose Lightning** locally through OpenVINO. The [pose worker](vision/openvino_worker.py) uses OpenCV to capture frames and sends landmarks to the game over a loopback connection. The [motion mapper](src/openvino-client.ts) measures head movement relative to your calibrated shoulder span, so the same gesture can work at different distances from the camera.
+The Windows build runs **MoveNet SinglePose Lightning** locally through OpenVINO. Classic and OpenVINO share one webcam stream. The game sends a reduced 192 × 120 frame to the [pose worker](vision/openvino_worker.py) over a loopback connection and draws the returned landmarks over the live preview. The [motion mapper](src/openvino-client.ts) measures head movement relative to your calibrated shoulder span, so the same gesture can work at different distances from the camera.
 
 The game starts with CPU inference. You can select a supported Intel GPU in the camera panel. If the worker is unavailable or stops sending poses, the game switches to **Classic camera**. Camera frames stay on the PC.
 
@@ -126,6 +152,8 @@ The outputs are `dist/Echoes of the Shogun.exe` and `dist/Echoes-Windows-x64.zip
 | `npm.cmd run lint` | Check formatting |
 
 For combined motion testing from source, run `npm.cmd run build`, start the phone relay and pose worker in separate terminals, then open `http://127.0.0.1:4193/`. Set `PYTHONPATH` as shown above in the worker terminal if you installed the packages under `.runtime/py`.
+
+The Windows launcher checks each default port and tries alternatives in steps of ten when a port is busy. The QR codes include the selected phone port. The launcher records all three ports in `%APPDATA%\Echoes of the Shogun\relay.log`. If the PC port changes, browser storage for that session uses a different origin. Restart with the default PC port free to access saves from that origin.
 
 | Service | Windows EXE | Development |
 | --- | ---: | ---: |

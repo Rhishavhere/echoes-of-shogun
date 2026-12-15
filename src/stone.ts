@@ -62,4 +62,12 @@ export function inlay(scene: T.Scene) {
   m.rotation.x = -Math.PI / 2;
   m.position.y = 0.007;
   scene.add(m);
+  for (const z of [21, 42]) {
+    const seal = m.clone();
+    seal.material = m.material.clone();
+    seal.material.color.set(z === 21 ? 0xbaeaff : 0xffdb9d);
+    seal.material.opacity = z === 21 ? 0.38 : 0.65;
+    seal.position.z = z;
+    scene.add(seal);
+  }
 }

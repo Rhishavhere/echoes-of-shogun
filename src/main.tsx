@@ -1,5 +1,23 @@
+import { Lab, LabBoundary } from "./lab";
+let inLab = false;
+import { captureViews, ViewChoice } from "./view-choice";
+import { Title } from "./title";
+import {
+  Replay,
+  frameReplay,
+  replayStart,
+  replayEnd,
+  replayTime,
+  contact,
+} from "./replay.ts";
+import { score } from "./score";
+let music: ReturnType<typeof score> | undefined;
+import { Options, Showcase, Lesson } from "./panels";
+import { Echo, Review } from "./echo";
+import { save, settings } from "./settings";
 import { road } from "./road";
 import { Character } from "./character";
+import { ControlChoice } from "./control-choice";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import * as T from "three";
@@ -22,20 +40,11 @@ let audio: AudioContext | undefined,
 const renderStats = { calls: 0, triangles: 0 };
 function tone(f: number, to: number, length: number, vol = 0.16) {
   if (!audio || muted) return;
-  const a = audio,
-    o = a.createOscillator(),
-    g = a.createGain(),
-    now = a.currentTime;
-  o.frequency.setValueAtTime(f, now);
-  o.frequency.exponentialRampToValueAtTime(to, now + length);
-  g.gain.setValueAtTime(vol, now);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + length);
-  o.connect(g).connect(a.destination);
-  o.start();
-  o.stop(now + length);
+  music?.tone(f, to, length, vol);
 }
 function enable() {
   audio ??= new AudioContext();
+  music ??= score(audio);
   void audio.resume();
 }
 function cancelEndSound() {
@@ -44,13 +53,33 @@ function cancelEndSound() {
     endTimer = undefined;
   }
 }
+function finishLength() {
+  return d.hp ? replayEnd : 1.6;
+}
+function chooseView(side: boolean) {
+  view.side = side;
+  if (
+    road.active &&
+    (settings.storySide !== null || d.phase === "view" || road.index > 0)
+  )
+    save({ storySide: side });
+  if (d.phase === "view") {
+    blocking = false;
+    d.phase = "fight";
+    enable();
+    tone(294, 293, 1, 0.14);
+  }
+}
 function start() {
+  road.fall = 0;
   enable();
   cancelEndSound();
   (document.activeElement as HTMLElement | null)?.blur?.();
   road.reset();
   resetFighters?.();
   d.start();
+  d.story = road.active;
+  d.askView = road.active && road.index === 0 && settings.storySide === null;
   d.chapter = road.active ? road.index : 2;
   blocking = false;
   tone(142, 44, 1.5, 0.5);
@@ -60,6 +89,9 @@ let traveling = false;
 function journey(index = 0) {
   start();
   road.begin(index);
+  if (index === 0) save({ storySide: null });
+  view.side = settings.storySide ?? false;
+  save({ checkpoint: index });
   d.phase = "travel";
   tone(220, 219, 4, 0.21);
 }
@@ -67,8 +99,9 @@ function proceed() {
   road.reset();
   if (!road.active) return start();
   if (!d.hp) {
-    road.fall = 0;
+    const attempts = d.retries + 1;
     start();
+    d.retries = attempts;
   } else if (road.index < 2) journey(road.index + 1);
   else {
     road.active = false;
@@ -103,13 +136,23 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     22,
   );
   arena.add(sparks);
-  const particle = new T.Object3D();
+  const particle = new T.Object3D(),
+    ink = new T.Color(0x18121d),
+    light = new T.Color(0xffffff);
   const drift = world(scene),
     shadow = shadowTexture(),
     player = fighter(arena, false, shadow),
     guardian = fighter(arena, true, shadow);
+  const titlePose = new Duel();
+  const replay = new Replay(player.root, guardian.root);
   function resize() {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.shadowMap.enabled = settings.quality === "High";
+    renderer.shadowMap.type = T.PCFShadowMap;
+    renderer.setPixelRatio(
+      settings.quality === "Performance"
+        ? Math.min(1, 1100 / innerWidth)
+        : Math.min(devicePixelRatio, settings.quality === "High" ? 2 : 1.35),
+    );
     renderer.setSize(innerWidth, innerHeight);
     rect = inset.getBoundingClientRect();
     cam.aspect = innerWidth / innerHeight;
@@ -118,7 +161,15 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
   }
   resize();
   window.addEventListener("resize", resize);
-  let last = performance.now(),
+  const pointer = new T.Vector2(),
+    sway = new T.Vector2();
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function moveTitle(e: PointerEvent) {
+    pointer.set(e.clientX / innerWidth - 0.5, e.clientY / innerHeight - 0.5);
+  }
+  window.addEventListener("pointermove", moveTitle);
+  let hold = 0,
+    last = performance.now(),
     elapsed = 0,
     acc = 0,
     frames = 0,
@@ -129,6 +180,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     bell = false,
     prevPhase = d.phase;
   resetFighters = () => {
+    replay.reset();
     player.reset();
     guardian.reset();
   };
@@ -145,8 +197,12 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       }
     : null;
   renderer.setAnimationLoop((now) => {
+    if (inLab) {
+      last = now;
+      return;
+    }
     const rawDt = (now - last) / 1000;
-    const dt = Math.min(0.1, rawDt);
+    const dt = Math.max(0, Math.min(0.1, rawDt));
     last = now;
     if (timing) {
       const frameMs = rawDt * 1000;
@@ -155,7 +211,20 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       timing.maxFrameMs = Math.max(timing.maxFrameMs, frameMs);
       timing.cappedFrameMs += Math.max(0, rawDt - dt) * 1000;
     }
-    acc += dt;
+    music?.update(
+      elapsed,
+      road.active ? road.index : -1,
+      d.phase === "fight",
+      d.phase === "fight" ||
+        d.phase === "travel" ||
+        d.phase === "intro" ||
+        d.phase === "view",
+      muted,
+      d.secondWind,
+      d.phase === "end" && d.hp > 0 && road.fall < replayEnd ? road.fall : null,
+    );
+    acc += Math.max(0, dt - hold);
+    hold = Math.max(0, hold - dt);
     if (d.phase !== "paused") elapsed += dt;
     const preview = motion.practice && d.phase === "menu";
     const tickStarted = timing ? performance.now() : 0;
@@ -163,22 +232,27 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     while (acc >= 1 / 60) {
       if (preview) advancePractice(1 / 60, blocking || motion.guard);
       if (d.phase === "travel") {
-        const before = road.clock,
-          step = road.cycle;
+        const step = road.cycle;
         if (road.tick(1 / 60)) {
           start();
         }
-        if (Math.floor(before / 1.5) !== Math.floor(road.clock / 1.5)) {
-          const n = [196, 294, 330, 392, 440, 330, 294, 247][
-            Math.floor(road.clock / 1.5) % 8
-          ];
-          tone(n, n * 0.998, 2.7, 0.115);
-          tone(n / 2, n / 2, 3, 0.1);
-        }
-        if (Math.floor(step / Math.PI) !== Math.floor(road.cycle / Math.PI))
+        if (Math.floor(step / Math.PI) !== Math.floor(road.cycle / Math.PI)) {
           tone(94, 36, 0.1, 0.14);
+          music?.air(road.index === 1 ? 960 : 465, 0.18, 0.15);
+        }
       }
-      if (d.phase === "end" && road.active) road.fall += 1 / 60;
+      if (d.phase === "end") {
+        if (d.hp && road.fall < contact && road.fall + 1 / 60 >= contact) {
+          tone(164, 32, 0.53, 0.62);
+          music?.air(375, 0.24, 0.52);
+        }
+        road.fall += 1 / 60;
+        const slow = road.fall < 0.42 ? 0.26 : 1;
+        d.impact = Math.max(0, d.impact - slow / 60);
+        d.attack = Math.max(0, d.attack - slow / 60);
+        d.recoil = Math.max(0, d.recoil - slow / 60);
+        d.hurt = Math.max(0, d.hurt - slow / 60);
+      }
       d.tick(1 / 60, blocking || motion.guard);
       acc -= 1 / 60;
       ticks++;
@@ -191,16 +265,27 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     }
     const activeDuel = preview ? practice : d;
     for (const snd of activeDuel.consumeSounds()) {
+      if (snd === "phase") {
+        tone(320, 55, 0.9, 0.28);
+        music?.air(260, 0.93, 0.29);
+      }
       if (snd === "hit") {
+        music?.air(485, 0.17, 0.65);
+        if (!preview && settings.shake) hold = 0.045 * activeDuel.impactPower;
+        if (activeDuel.notice === "Strike" || activeDuel.notice === "Counter")
+          motion.command?.(activeDuel.side === 1 ? "hit1" : "hit0");
         tone(192, 39, 0.34, 0.57);
         tone(650, 65, 0.12);
       } else if (snd === "swing") {
         tone(240, 46, 0.2);
+        music?.air(1100, 0.23, 0.12, 0.055);
       } else if (snd === "block") {
         tone(765, 460, 0.28);
+        if (activeDuel.notice === "Perfect guard") tone(1420, 1430, 0.7, 0.12);
       }
     }
     if (prevPhase !== "end" && d.phase === "end") {
+      if (road.active && d.hp) save({ checkpoint: (road.index + 1) % 3 });
       if (road.active && road.index === 2 && d.hp) {
         tone(147, 146, 6, 0.36);
         tone(293, 294, 5, 0.22);
@@ -222,27 +307,27 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       d.phase === "menu"
         ? 0
         : d.phase === "intro"
-          ? T.MathUtils.smootherstep(d.time, 0, 1.5)
+          ? T.MathUtils.smootherstep(d.time, 0, d.story ? 2.8 : 1.5)
           : 1;
     const walking = d.phase === "travel" || (d.phase === "paused" && traveling);
     const stage = road.active ? road.chapter.z : 0;
     arena.position.z = walking ? road.z : stage;
+    const title = d.phase === "menu" && !preview;
     drift(
       elapsed,
       arena.position.z,
       walking && !road.cinematic ? stage : undefined,
+      road.active ? road.index : -1,
+      road.active && road.index === 1 && settings.shake
+        ? Math.max(0, 1 - 4 * Math.abs((elapsed % 9) - 1.3))
+        : 0,
+      title,
     );
-    const dusk = T.MathUtils.smoothstep(arena.position.z, 5, 50);
-    (scene.fog as T.FogExp2).color
-      .setHex(0x4885a2)
-      .lerp(new T.Color(0x343352), dusk);
-    scene.background = (scene.background as T.Color)
-      .setHex(0x86bed2)
-      .lerp(new T.Color(0x8b647a), dusk);
-
+    replay.restore();
+    player.root.visible = true;
     player.animate(
       elapsed,
-      preview ? practice : d,
+      preview ? practice : title ? titlePose : d,
       preview ? 1 : mix,
       preview || d.phase === "fight" || d.phase === "paused"
         ? motion
@@ -272,7 +357,10 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     const follow = view.side ? 0 : mix;
     const slide = player.root.position.z * mix * mix;
     const push = player.root.position.x + 0.82;
-    const shake = d.phase === "fight" ? Math.max(d.impact, 0) * 0.21 : 0;
+    const shake =
+      settings.shake && d.phase === "fight"
+        ? Math.max(d.impact, 0) * 0.24 * d.impactPower
+        : 0;
     cam.position.set(
       (-1.89 + 0.045 * Math.sin(elapsed * 0.47)) * (1 - mix) +
         shake * Math.sin(now) +
@@ -300,9 +388,29 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       );
       cam.rotation.set(-0.071, 0, 0);
     }
+    if (title) {
+      guardian.root.visible = false;
+      sway.lerp(pointer, 1 - Math.exp(-dt * 3));
+      const x = reduce.matches
+        ? 0
+        : sway.x * 0.23 + Math.sin(elapsed * 0.36) * 0.045;
+      const y = reduce.matches ? 0 : sway.y * 0.115;
+      const distance =
+        2.45 + (reduce.matches ? 0 : Math.cos(elapsed * 0.41) * 0.04);
+      cam.position.set(-0.45 + x, 1.16 + y, distance + 0.47);
+      cam.rotation.set(0.083 + y * 0.16, 0.057 + x * 0.12, 0, "YXZ");
+      player.root.position.set(
+        -0.45 +
+          2.45 *
+            (Math.tan((cam.fov * Math.PI) / 360) * cam.aspect * 0.55 - 0.057),
+        0,
+        0.47,
+      );
+      player.root.rotation.y = -2.24 + 0.035 * Math.sin(elapsed * 0.7);
+    }
     cam.position.z += stage;
-    guardian.root.rotation.x = 0;
-    player.root.rotation.x = 0;
+    guardian.root.rotation.set(0, guardian.root.rotation.y, 0);
+    player.root.rotation.set(0, player.root.rotation.y, 0);
     if (walking) {
       guardian.root.visible = false;
       arena.rotation.y = 0;
@@ -329,30 +437,56 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
         stage + 2.66 + 1.6 * (1 - mix),
       );
       cam.lookAt(0, 1.13, stage - 1.6 * (1 - mix));
-    } else if (road.active && d.phase === "end") {
+    } else if (d.phase === "end") {
       const lost = d.hp ? guardian : player,
-        p = T.MathUtils.smootherstep(road.fall, 0, 1.25);
+        p = T.MathUtils.smootherstep(road.fall, 0, d.hp ? 0.92 : 1.25);
       lost.root.rotation.x = -1.48 * p;
       lost.root.position.y = 0.21 * p;
       cam.position.y += 0.6 * p;
+      if (!view.side && settings.shake) {
+        cam.position.x += 0.64 * p;
+        cam.position.z -= 0.76 * p;
+      }
       cam.lookAt(0, 1, stage);
     }
+    const victory = d.phase === "end" && d.hp > 0;
+    const playing =
+      victory && road.fall >= replayStart && road.fall < replayEnd;
+    if (d.phase === "fight" || (victory && road.fall < replayStart))
+      replay.record(d.time + (victory ? road.fall : 0));
+    let impact = d.impact;
+    if (playing) {
+      const time = replayTime(road.fall);
+      replay.show(d.time + time);
+      impact = time < 0 ? 0 : Math.max(0, 0.16 - time);
+      frameReplay(
+        cam,
+        arena,
+        stage,
+        road.fall,
+        settings.shake && !reduce.matches,
+      );
+    }
     sparks.visible =
-      d.impact > 0 && d.phase === "fight" && d.notice !== "Evaded";
+      impact > 0 &&
+      (d.phase === "fight" || d.phase === "end") &&
+      d.notice !== "Evaded";
     if (sparks.visible) {
       const sparkMat = sparks.material as T.MeshBasicMaterial;
-      if (d.notice === "Deflected") sparkMat.color.setHex(0xffa938);
+      if (d.notice === "Perfect guard") sparkMat.color.setHex(0xfff3bc);
+      else if (d.notice === "Deflected") sparkMat.color.setHex(0xffa938);
       else if (d.notice === "Guarded") sparkMat.color.setHex(0x7dd3fc);
       else if (d.notice === "Counter") sparkMat.color.setHex(0xffe566);
       else sparkMat.color.setHex(0xff5a36);
       const p =
         1 -
-        d.impact /
-          (d.impact > 0.06 ||
+        impact /
+          (impact > 0.06 ||
           ["Hit", "Clipped", "Strike", "Counter"].includes(d.notice)
             ? 0.16
             : 0.06);
       for (let i = 0; i < 22; i++) {
+        sparks.setColorAt(i, i % 4 === 0 ? ink : light);
         const a = i * 2.4,
           r = 0.08 + p * (0.26 + (i % 5) * 0.096);
         particle.position.set(
@@ -366,12 +500,44 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
           0.38 - follow * 0.38,
         );
         particle.rotation.z = a;
-        particle.scale.set(0.094 * (1 - p), 0.012, 0.012);
+        particle.scale.set(
+          (0.05 + d.impactPower * 0.06) * (1 - p),
+          i % 4 ? 0.012 : 0.031,
+          0.012,
+        );
         particle.updateMatrix();
         sparks.setMatrixAt(i, particle.matrix);
       }
       sparks.instanceMatrix.needsUpdate = true;
+      if (sparks.instanceColor) sparks.instanceColor.needsUpdate = true;
     }
+    // A frame always begins with a full-size main pass, even after resize or
+    // toggling the inset. Layer 1 contains the player torso and head.
+    // Account for a lunge or sideways lean near the edge at narrow aspect ratios.
+    let zoom = 1;
+    if (d.phase === "fight" || playing || (d.phase === "paused" && !walking)) {
+      cam.updateMatrixWorld();
+      for (const rig of [player, guardian]) {
+        rig.head.getWorldPosition(focus);
+        focus.applyMatrix4(cam.matrixWorldInverse);
+        const span = -focus.z * Math.tan((cam.fov * Math.PI) / 360);
+        zoom = Math.min(
+          zoom,
+          (span * cam.aspect * 0.94) / (Math.abs(focus.x) + 0.29),
+          (span * 0.88) / (Math.abs(focus.y) + 0.205),
+        );
+      }
+    }
+    zoom = Math.max(0.55, zoom);
+    if (cam.zoom !== zoom) {
+      cam.zoom = zoom;
+      cam.updateProjectionMatrix();
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, innerWidth, innerHeight);
+    cam.layers.set(0);
+    cam.layers.enable(1);
+    if (d.phase === "view") captureViews(renderer, scene, arena, cam, stage);
     renderer.render(scene, cam);
     let totalCalls = renderer.info.render.calls;
     let totalTriangles = renderer.info.render.triangles;
@@ -392,9 +558,12 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
         renderer.setScissor(left, bottom, width, height);
         renderer.setViewport(left, bottom, width, height);
         renderer.setScissorTest(true);
-        renderer.render(scene, eyes);
-        renderer.setScissorTest(false);
-        renderer.setViewport(0, 0, innerWidth, innerHeight);
+        try {
+          renderer.render(scene, eyes);
+        } finally {
+          renderer.setScissorTest(false);
+          renderer.setViewport(0, 0, innerWidth, innerHeight);
+        }
         totalCalls += renderer.info.render.calls;
         totalTriangles += renderer.info.render.triangles;
       }
@@ -411,7 +580,9 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       road.index,
       road.cinematic,
       Math.ceil(road.distance),
-      road.fall >= 1.6,
+      road.fall >= finishLength(),
+      road.fall >= replayStart,
+      road.fall >= contact,
       debugOverlay ? fps : 0,
       debugOverlay ? renderStats.calls : 0,
       debugOverlay && motion.vision
@@ -425,6 +596,8 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       d.readReason,
       d.enemyReadReason,
       d.memoryPersistent,
+      d.phaseCue > 0,
+      d.rival.getLine(d.time),
       d.fade > 0 ? d.notice : "",
       d.next < 0.67,
       d.guard,
@@ -463,6 +636,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
   });
   return () => {
     window.removeEventListener("resize", resize);
+    window.removeEventListener("pointermove", moveTitle);
     renderer.setAnimationLoop(null);
     renderer.dispose();
     resetFighters = undefined;
@@ -472,7 +646,42 @@ function App() {
   const [camera, setCamera] = useState(false);
   const [controllers, setControllers] = useState(false);
   const [character, setCharacter] = useState(false);
+  const [storySetup, setStorySetup] = useState<"choice" | "motion" | null>(
+    null,
+  );
+  const [panel, open] = useState<"Settings" | "AI showcase" | "Lab" | null>(
+    null,
+  );
+  useEffect(() => {
+    inLab = panel === "Lab";
+    return () => {
+      inLab = false;
+    };
+  }, [panel]);
+  const [lesson, train] = useState(false);
+  const [chapter, select] = useState(0);
+  function chooseControls() {
+    setStorySetup("choice");
+  }
+  function backFromSetup() {
+    if (camera) {
+      setCamera(false);
+      return;
+    }
+    leave();
+    if (storySetup === "motion") chooseControls();
+  }
+  function beginWithMotion() {
+    setStorySetup(null);
+    setCharacter(false);
+    setControllers(true);
+    if (chapter === 0) train(true);
+    else journey(chapter);
+  }
   function leave() {
+    train(false);
+    select(0);
+    setStorySetup(null);
     setControllers(false);
     setCharacter(false);
     setCamera(false);
@@ -485,8 +694,8 @@ function App() {
     [error, setError] = useState(false);
   const phase = d.phase;
   useEffect(() => {
-    motion.practice = (character || camera) && phase === "menu";
-  }, [character, camera, phase]);
+    motion.practice = (character || camera || lesson) && phase === "menu";
+  }, [character, camera, phase, lesson]);
   useEffect(() => {
     debugOverlay = debug;
   }, [debug]);
@@ -518,33 +727,78 @@ function App() {
   }, []);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.repeat || error) return;
+      if (e.repeat || error || d.phase === "view") return;
+      if (e.code === "KeyV" && d.phase === "fight") {
+        chooseView(!view.side);
+        update();
+        return;
+      }
+      if (d.phase === "end" && road.fall < finishLength()) {
+        if (["Enter", "Space", "Escape"].includes(e.code)) {
+          e.preventDefault();
+          road.fall = finishLength();
+        }
+        return;
+      }
+      if (panel) {
+        if (e.code === "Escape") open(null);
+        return;
+      }
+      if (lesson && e.code === "Escape") {
+        leave();
+        return;
+      }
       if (d.phase === "travel") {
         if (e.code === "Enter" || e.code === "Space") {
           road.clock = Math.max(road.clock, 6);
           e.preventDefault();
         }
-        if (["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code))
+        if (
+          ["KeyW", "KeyA", "KeyS", "KeyD", "ShiftLeft", "ShiftRight"].includes(
+            e.code,
+          )
+        )
           road.keys.add(e.code);
+      }
+      if (e.code === "KeyR" && controllers) motion.command?.("center");
+      if (e.code === "F2") {
+        e.preventDefault();
+        save({ feed: !settings.feed });
+        update();
+        return;
       }
       if (e.code === "F3") {
         setDebug((v) => !v);
         return;
       }
       if (e.code === "Escape") {
-        if ((character || camera) && d.phase === "menu") leave();
+        if ((character || camera || storySetup) && d.phase === "menu")
+          backFromSetup();
         else if (help) setHelp(false);
         else pause();
         return;
       }
-      if (help || (camera && d.phase === "menu")) return;
-      const actor = character && d.phase === "menu" ? practice : d;
-      if (e.code === "Enter" && !(e.target instanceof HTMLButtonElement)) {
-        if (d.phase === "end" && (!road.active || road.fall >= 1.6)) {
+      if (
+        help ||
+        storySetup === "choice" ||
+        (camera && !lesson && d.phase === "menu")
+      )
+        return;
+      const actor = (character || lesson) && d.phase === "menu" ? practice : d;
+      if (
+        !lesson &&
+        e.code === "Enter" &&
+        !(e.target instanceof HTMLButtonElement)
+      ) {
+        if (d.phase === "end" && road.fall >= finishLength()) {
           if (road.active && d.hp && road.index === 2) leave();
           proceed();
-        } else if (d.phase === "menu" && !character) journey();
-        else if (d.phase === "paused") pause();
+        } else if (d.phase === "menu" && !character) {
+          // The same Enter press must not activate the newly focused card.
+          e.preventDefault();
+          select(settings.checkpoint);
+          chooseControls();
+        } else if (d.phase === "paused") pause();
       }
       if (actor.phase !== "fight") return;
       if (e.code === "Space" && e.target instanceof HTMLInputElement) return;
@@ -574,9 +828,9 @@ function App() {
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", up);
     };
-  }, [help, camera, error, character]);
+  }, [help, camera, error, character, storySetup, controllers, panel, lesson]);
   const menu = d.phase === "menu",
-    end = d.phase === "end" && (!road.active || road.fall >= 1.6),
+    end = d.phase === "end" && road.fall >= finishLength(),
     paused = d.phase === "paused";
   return (
     <>
@@ -588,9 +842,16 @@ function App() {
         }}
       >
         <span>First person</span>
+        {settings.feed && view.inset && phase === "fight" && <Echo d={d} />}
       </div>
       <div
-        className={menu ? "shade menu" : "shade"}
+        className={
+          menu
+            ? character || camera || lesson
+              ? "shade menu"
+              : "shade menu title-shade"
+            : "shade"
+        }
         onPointerDown={(e) => {
           if (d.phase === "travel") {
             if (road.cinematic) {
@@ -628,12 +889,26 @@ function App() {
               </small>
             </div>
             <div className="keys">
-              W A S D　/　Hold mouse to steer　/　Slide either phone pad　
-              ·　Esc Pause
+              W A S D + Shift　/　Hold mouse to steer　/　Slide either phone
+              pad　 ·　Esc Pause
             </div>
           </>
         ))}
 
+      {menu && storySetup === "choice" && (
+        <ControlChoice
+          chapter={chapter}
+          keyboard={() => {
+            setStorySetup(null);
+            journey(chapter);
+          }}
+          motion={() => {
+            setStorySetup("motion");
+            setCharacter(true);
+          }}
+          back={leave}
+        />
+      )}
       {character && !camera && menu && (
         <div className="angles views">
           {["Front", "Side", "Back view"].map((name, i) => (
@@ -653,33 +928,31 @@ function App() {
       {((character && menu) || controllers) && (
         <Character
           game={menu ? practice : d}
-          setup={menu && !camera}
-          close={leave}
+          setup={menu && !camera && !lesson}
+          story={storySetup === "motion"}
+          close={backFromSetup}
           webcam={() => {
             setControllers(true);
             setCamera(true);
           }}
-          begin={() => {
-            setCharacter(false);
-            setControllers(true);
-            journey();
-          }}
+          begin={beginWithMotion}
         />
       )}
       {camera && (
         <div
           hidden={
-            paused || phase === "end" || (phase === "travel" && road.cinematic)
+            paused ||
+            phase === "view" ||
+            phase === "end" ||
+            (phase === "travel" && road.cinematic)
           }
         >
           <Camera
             game={menu ? practice : d}
-            setup={menu}
+            setup={menu && !lesson}
             debug={debug}
-            begin={() => {
-              setCharacter(false);
-              journey();
-            }}
+            story={storySetup === "motion"}
+            begin={beginWithMotion}
             close={() => {
               setCamera(false);
               if (!menu) setCharacter(false);
@@ -687,36 +960,38 @@ function App() {
           />
         </div>
       )}
-      {menu && !camera && !character && (
-        <main>
-          <div className="crest">
-            <svg viewBox="0 0 80 80">
-              <circle cx="40" cy="40" r="36" />
-              <circle cx="40" cy="40" r="32" />
-              {[0, 72, 144, 216, 288].map((a) => (
-                <path
-                  key={a}
-                  transform={"rotate(" + a + " 40 40)"}
-                  d="M40 36 Q20 19 40 12 Q60 19 40 36 M40 30V19"
-                />
-              ))}
-            </svg>
-          </div>
-          <h1>
-            Echoes<span>of the</span>Shogun
-          </h1>
-          <div className="choices">
-            <button className="brush" onClick={() => journey()}>
-              Begin story　⟶
-            </button>
-            <button onClick={() => setCharacter(true)}>
-              Character · Motion setup
-            </button>
-            <br />
-            <button onClick={start}>Quick duel</button>
-            <button onClick={() => setHelp(true)}>How to play</button>
-          </div>
-        </main>
+      {menu &&
+        !help &&
+        !panel &&
+        !lesson &&
+        !camera &&
+        !character &&
+        !storySetup && (
+          <Title
+            begin={(i) => {
+              select(i);
+              chooseControls();
+            }}
+            duel={start}
+            motion={() => setCharacter(true)}
+            show={(event) => {
+              enable();
+              open(event.shiftKey ? "AI showcase" : "Lab");
+            }}
+            help={() => setHelp(true)}
+            options={() => open("Settings")}
+          />
+        )}
+      {phase === "view" && (
+        <ViewChoice
+          choose={(side) => {
+            chooseView(side);
+            update();
+          }}
+        />
+      )}
+      {phase === "intro" && road.active && (
+        <div className="challenge">“{road.chapter.challenge}”</div>
       )}
       {(phase === "fight" || phase === "intro") && (
         <>
@@ -749,14 +1024,13 @@ function App() {
               <small>Reads your {d.enemyReadReason}</small>
             )}
           </div>
-          <div className="keys">
-            {d.anticipatedSide !== 0 && (
-              <p>
-                Guardian anticipates your{" "}
-                {d.anticipatedSide > 0 ? "right" : "left"} strike
-                {d.readReason ? ` (${d.readReason})` : ""}
-              </p>
-            )}
+          {phase === "fight" && d.phaseCue <= 0 && d.rival.getLine(d.time) && (
+            <div className="retort" key={d.rival.text}>
+              <small>{road.active ? road.chapter.foe : "Guardian"}</small>“
+              {d.rival.text}”
+            </div>
+          )}
+          <div className="keys fight-hints">
             {motion.free ? (
               <>
                 Reach to strike · Raise hand to guard · Lean or dip with
@@ -772,6 +1046,70 @@ function App() {
             <kbd>D</kbd> Evade　 <kbd>Esc</kbd> Pause
           </div>
         </>
+      )}
+      {settings.feed &&
+        ((phase === "fight" && !view.inset) ||
+          (phase === "travel" && !road.cinematic)) && <Echo d={d} />}
+      {phase === "fight" && d.phaseCue > 0 && (
+        <div className="surge">Second wind　·　The Marshal accelerates</div>
+      )}
+      {lesson && (
+        <Lesson
+          camera={camera}
+          begin={() => {
+            train(false);
+            journey(chapter);
+          }}
+        />
+      )}
+      {panel === "Lab" && (
+        <LabBoundary fallback={() => open("AI showcase")}>
+          <Lab
+            sound={tone}
+            exit={() => open(null)}
+            classic={() => open("AI showcase")}
+          />
+        </LabBoundary>
+      )}
+      {panel && panel !== "Lab" && (
+        <section>
+          <article>
+            <h2>{panel}</h2>
+            {panel === "Settings" ? (
+              <Options change={update} />
+            ) : (
+              <Showcase
+                camera={() => {
+                  open(null);
+                  setCharacter(true);
+                  setCamera(true);
+                }}
+              />
+            )}
+            <button className="brush" onClick={() => open(null)}>
+              Back
+            </button>
+          </article>
+        </section>
+      )}
+      {phase === "end" && !end && !!d.hp && (
+        <div className="finish">
+          {road.fall >= replayStart && <small>◆　Final exchange</small>}
+          {road.fall >= contact && (
+            <strong>
+              {d.notice === "Counter" ? "Counter" : "Final strike"}　·　{d.hits}{" "}
+              hits　·　{d.accuracy}% accuracy
+            </strong>
+          )}
+          <button
+            onClick={() => {
+              road.fall = replayEnd;
+              update();
+            }}
+          >
+            Skip replay　↵
+          </button>
+        </div>
       )}
       {(paused || end || help || error) && (
         <section>
@@ -804,12 +1142,12 @@ function App() {
               <div className="views">
                 <small>Camera</small>
                 <div>
-                  {["Third person", "Side view (2D)"].map((label, i) => (
+                  {["Shoulder view", "Side view (2D)"].map((label, i) => (
                     <button
                       key={label}
                       aria-pressed={view.side === !!i}
                       onClick={() => {
-                        view.side = !!i;
+                        chooseView(!!i);
                         update();
                       }}
                     >
@@ -826,6 +1164,7 @@ function App() {
                 >
                   First-person inset · {view.inset ? "On" : "Off"}
                 </button>
+                <Options change={update} />
               </div>
             )}
             {error ? (
@@ -834,8 +1173,8 @@ function App() {
               <>
                 <p>
                   Follow the diamond with WASD, hold the mouse to steer or slide
-                  either phone pad. Pair phones in Character, then add camera
-                  evasion.
+                  either phone pad. Choose Begin story, then BodyCam / Phone
+                  Controllers to pair phones and add camera evasion.
                 </p>
                 <p>
                   <kbd>J</kbd> Left strike　　 <kbd>K</kbd> Right strike
@@ -847,7 +1186,10 @@ function App() {
                 </p>
                 <p>
                   Vary your attacks. The guardian learns which hand you favor.
-                  Press Esc to change views or hide the first-person inset.
+                  Press V to switch views during duels, or Esc for camera, sound
+                  and sensitivity. F2 toggles the AI feed. R recenters motion.
+                  Hold Shift to run. Time a guard just before impact to extend
+                  the counter window.
                 </p>
               </>
             ) : end ? (
@@ -856,15 +1198,12 @@ function App() {
                   {road.active && !!d.hp && (
                     <span className="storyline">{road.chapter.after}</span>
                   )}
-                  {d.hits} of {d.left + d.right} strikes landed　·　
-                  {d.guards} blocked　·　{d.dodges} evaded
-                  {d.counters > 0 || d.deflections > 0
-                    ? `　·　${d.counters} counters　·　${d.deflections} deflected`
-                    : ""}
                 </p>
+                <Review d={d} />
                 {d.battlesFought > 0 && (
                   <p>
-                    Guardian memory · {d.battlesFought} fights:{" "}
+                    Guardian memory · {d.battlesFought}{" "}
+                    {d.battlesFought === 1 ? "fight" : "fights"} ·{" "}
                     {d.favoriteMove || "No repeated habit yet"}
                   </p>
                 )}
@@ -875,6 +1214,19 @@ function App() {
                   </p>
                 )}
                 <p>{d.advice}</p>
+                {road.active && !d.hp && d.retries >= 1 && (
+                  <small>
+                    On retry, your hits land harder and your rival gives you
+                    more time.
+                  </small>
+                )}
+                {road.active && road.index === 2 && !!d.hp && (
+                  <small>
+                    Fin　·　Echoes of the Shogun
+                    <br />
+                    Built with Three.js　·　MoveNet　·　Intel® OpenVINO™
+                  </small>
+                )}
               </>
             ) : null}
             {!error && (
@@ -883,11 +1235,12 @@ function App() {
                   className="brush"
                   onClick={() => {
                     setHelp(false);
+                    select(0);
                     if (paused) pause();
                     else if (end) {
                       if (road.active && d.hp && road.index === 2) leave();
                       proceed();
-                    } else journey();
+                    } else chooseControls();
                   }}
                 >
                   {paused
@@ -923,32 +1276,38 @@ function App() {
           </article>
         </section>
       )}
-      {menu && !camera && !character && !help && (
-        <footer>
-          <span>◆　 Shrine forest</span>
-          <button
-            aria-label="Toggle sound"
-            onClick={() => {
-              enable();
-              muted = !muted;
-              tone(450, 440, 0.5);
-              update();
-            }}
-          >
-            <svg viewBox="0 0 24 24">
-              <path d="M3 9H7L12 5V19L7 15H3Z" />
-              <path
-                d={
-                  muted
-                    ? "M16 9L22 15M22 9L16 15"
-                    : "M16 8Q20 12 16 16 M19 5Q26 12 19 19"
-                }
-              />
-            </svg>
-            Sound {muted ? "off" : "on"}
-          </button>
-        </footer>
-      )}
+      {menu &&
+        !panel &&
+        !lesson &&
+        !camera &&
+        !character &&
+        !help &&
+        !storySetup && (
+          <footer>
+            <span>◆　Shrine forest</span>
+            <button
+              aria-label="Toggle sound"
+              onClick={() => {
+                enable();
+                muted = !muted;
+                tone(450, 440, 0.5);
+                update();
+              }}
+            >
+              <svg viewBox="0 0 24 24">
+                <path d="M3 9H7L12 5V19L7 15H3Z" />
+                <path
+                  d={
+                    muted
+                      ? "M16 9L22 15M22 9L16 15"
+                      : "M16 8Q20 12 16 16 M19 5Q26 12 19 19"
+                  }
+                />
+              </svg>
+              Sound {muted ? "off" : "on"}
+            </button>
+          </footer>
+        )}
       {debug && (
         <aside>
           {fps} FPS · {renderStats.calls} draws · {renderStats.triangles} tris ·{" "}

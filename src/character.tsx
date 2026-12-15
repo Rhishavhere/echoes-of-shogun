@@ -10,12 +10,16 @@ const relay = !!document.querySelector('meta[name="hand-relay"]');
 const roles = ["Left", "Right"] as const;
 
 export function Character({
+  lab = false,
+  story,
   game,
   setup,
   close,
   webcam,
   begin,
 }: {
+  lab?: boolean;
+  story: boolean;
   game: Duel;
   setup: boolean;
   close: () => void;
@@ -71,6 +75,9 @@ export function Character({
         }
       : null;
     if (ws) {
+      motion.command = (command) => {
+        if (ws.readyState === 1) ws.send(command);
+      };
       ws.onmessage = (e) => {
         if (!active) return;
         const { i, code, connected, values, walk, relayDiag } = JSON.parse(
@@ -84,6 +91,17 @@ export function Character({
         if (validSample(values)) {
           const receivedAt = performance.now();
           last[i] = receivedAt;
+          const sensor = motion.sensors[i];
+          sensor.times.push(receivedAt);
+          while (
+            sensor.times.length > 120 ||
+            sensor.times[0] < receivedAt - 1000
+          )
+            sensor.times.shift();
+          sensor.peak = Math.max(
+            sensor.peak,
+            Math.hypot(values[5], values[6], values[7]),
+          );
           if (diagnostics) {
             const receiveInterval = diagnostics.lastReceive[i]
               ? receivedAt - diagnostics.lastReceive[i]
@@ -148,11 +166,17 @@ export function Character({
             actor.current.phase === "fight" ||
             actor.current.phase === "travel" ||
             actor.current.phase === "intro" ||
+            actor.current.phase === "view" ||
             actor.current.phase === "paused"
           )
             input(i, values);
           else if (diagnostics) diagnostics.phaseSkips[i]++;
         } else if (connected || typeof code === "string") {
+          Object.assign(motion.sensors[i], {
+            connected: !!connected,
+            times: [],
+            peak: 0,
+          });
           input(i, null);
           setLinks((old) =>
             old.map((v, j) => (j === i ? (connected ? "online" : code) : v)),
@@ -160,6 +184,8 @@ export function Character({
         }
       };
       ws.onclose = () => {
+        if (active)
+          for (const sensor of motion.sensors) sensor.connected = false;
         if (active) {
           reset();
           setLinks(["", ""]);
@@ -178,16 +204,47 @@ export function Character({
       motion.selection = 2;
       active = false;
       clearInterval(id);
+      motion.command = null;
+      for (const sensor of motion.sensors) sensor.connected = false;
       ws?.close();
       clearMotion();
       motion.free = false;
     };
   }, []);
+  if (lab)
+    return (
+      <div className="lab-pair">
+        {relay && !error ? (
+          roles.map((name, i) => (
+            <div key={name}>
+              {links[i] === "online" ? (
+                <output
+                  ref={(el) => {
+                    readouts.current[i] = el;
+                  }}
+                >
+                  Enable motion
+                </output>
+              ) : links[i] ? (
+                <img src={links[i]} alt={name + " phone QR"} />
+              ) : (
+                <span>Connecting…</span>
+              )}
+              <small>{name}</small>
+            </div>
+          ))
+        ) : (
+          <p>Pairing unavailable. Use J and K or open the Windows game.</p>
+        )}
+      </div>
+    );
   if (!setup) return null;
   return (
     <div className="studio practice">
-      <small>Training ground · Camera off</small>
-      <h2>Character</h2>
+      <small>
+        {story ? "Story · Motion setup" : "Training ground · Camera off"}
+      </small>
+      <h2>{story ? "Pair your phones" : "Character"}</h2>
       <div className="views">
         {[...roles, "Both"].map((name, i) => (
           <button
@@ -229,10 +286,14 @@ export function Character({
       <p className="hint">
         {relay
           ? "Scan either code. Enable motion and hold the phone upright, screen facing you."
-          : "Run npm run phones and open the PC link to pair one or both hands."}
+          : "Phone pairing is offline. Close the game, connect to private Wi-Fi and reopen the EXE. For a source build, run npm run phones."}
       </p>
       {error && <p>Relay disconnected. Reload to reconnect.</p>}
-      <p className="hint">No phone connected? Test with J / K and Space.</p>
+      <p className="hint">
+        {story
+          ? "Reach to strike. Raise a hand to guard. Add a camera to lean or duck."
+          : "No phone connected? Test with J / K and Space."}
+      </p>
       <button onClick={webcam}>Add camera evasion</button>
       <button
         className="brush"

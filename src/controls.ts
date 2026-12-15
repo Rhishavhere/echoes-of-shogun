@@ -1,3 +1,4 @@
+import { settings } from "./settings.ts";
 import { Quaternion, Vector3, Euler, MathUtils } from "three";
 import { validSample } from "./packet.mjs";
 import type { Hand } from "./hands";
@@ -92,7 +93,10 @@ export class SensorArm {
     if (accel.length() < SENSOR_TUNING.accelerationDeadzone) accel.setScalar(0);
     if (!gap) {
       this.velocity
-        .addScaledVector(accel, dt * SENSOR_TUNING.accelerationGain)
+        .addScaledVector(
+          accel,
+          dt * SENSOR_TUNING.accelerationGain * settings.sensitivity,
+        )
         .addScaledVector(this.displacement, -SENSOR_TUNING.spring * dt);
       this.velocity
         .multiplyScalar(Math.exp(-SENSOR_TUNING.velocityDamping * dt))

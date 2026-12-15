@@ -5,17 +5,31 @@ your local application data folder. Allow about 700 MB of free space.
 The game opens fullscreen. Press F11 to switch between fullscreen and windowed play.
 Only the top-level EXE is required. It restores missing game files on launch.
 If the bundled renderer fails, the launcher tries Microsoft Edge in app mode.
-Begin Story starts a three-chapter journey. Quick Duel goes straight to combat.
+Choose Begin Story, then 1 for Keyboard / Mouse or 2 for BodyCam / Phone
+Controllers. Quick Duel goes straight to combat.
 Enter skips a chapter opening. Follow the gold diamond with WASD or hold
 the mouse button and steer left or right. Press Esc to pause or change view.
 
+QUICK TOUR
+AI Lab > Guided demo runs a 40-second tour with simulated inputs.
+Try Human vs AI with J and K or paired phones. Intel benchmark needs no camera.
+Choose Classic showcase or Shift-click AI Lab to open the original AI Showcase.
+In a duel, F2 toggles live sensor rates, motion traces and guardian predictions.
+R recenters paired controllers and recalibrates the camera. Pause for sensitivity,
+sound and rendering options. Choose Performance for slower hardware.
+Hold Shift to sprint or slide either pad to its edge. Continue resumes a saved chapter.
+Motion training is optional. Select Skip training to go straight to the story.
+
 DUELS
+After the Gatekeeper enters, press 1 for shoulder view or 2 for side view.
+Use V during a duel or the pause menu to switch. The story remembers your choice.
 J and K or left and right click strike. Vary your timing and hand.
 Hold Space as the warning appears, or tap A or D in the indicated direction.
 Strike immediately after a defense for extra damage. Retry keeps your chapter.
 
 OPTIONAL MOTION PLAY
-Open Character. Pair one or both phones first, then choose Add camera evasion.
+Choose BodyCam / Phone Controllers or open Character for practice.
+Pair one or both phones first, then choose Add camera evasion.
 Use the same private Wi-Fi network and allow the game on private networks.
 Scan the QR for each hand. Tap Enable motion. Hold upright, screen facing
 you, and recenter. Slide either WALK pad to move. Use small forward gestures

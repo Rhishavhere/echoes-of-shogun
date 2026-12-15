@@ -1,3 +1,4 @@
+import { settings } from "./settings";
 import * as T from "three";
 import { inlay } from "./stone";
 export function world(scene: T.Scene) {
@@ -8,7 +9,19 @@ export function world(scene: T.Scene) {
   scene.add(new T.HemisphereLight(0xbfeaff, 0x66506b, 1.65));
   const sun = new T.DirectionalLight(0xffedc1, 2.65);
   sun.position.set(4, 7, -6);
-  scene.add(sun);
+  scene.add(sun, sun.target);
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, {
+    left: -6,
+    right: 6,
+    bottom: -6,
+    top: 6,
+    near: 0.5,
+    far: 22,
+  });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.012;
+  sun.shadow.bias = -0.0003;
   const fill = new T.DirectionalLight(0xffc09a, 1.04);
   fill.position.set(-5, 4, 3);
   scene.add(fill);
@@ -102,6 +115,7 @@ export function world(scene: T.Scene) {
     s.position.set(x, y, z);
     s.scale.setScalar(size);
     scene.add(s);
+    return s;
   }
   const moon = new T.Mesh(
     new T.CircleGeometry(3.2, 72),
@@ -109,7 +123,39 @@ export function world(scene: T.Scene) {
   );
   moon.position.set(13, 10, -35);
   scene.add(moon);
-  glow(13, 10, -34, 23, "#ffe8bb", 0.95);
+  const haloLight = glow(13, 10, -34, 23, "#ffe8bb", 0.95);
+  const petal = new T.Shape();
+  petal.moveTo(0, -0.3);
+  for (const s of [1, -1]) {
+    const points = [
+      [0.12, -0.24],
+      [0.74, -0.29],
+      [0.53, -0.07],
+      [1, 0.37],
+      [0.51, 0.31],
+      [0.49, 0.62],
+      [0.21, 0.4],
+      [0, 1.25],
+    ];
+    if (s === -1) points.reverse();
+    for (const [x, y] of points) petal.lineTo(x * s, y);
+  }
+  petal.closePath();
+  const maples = new T.InstancedMesh(
+    new T.ShapeGeometry(petal),
+    new T.MeshBasicMaterial({ side: T.DoubleSide }),
+    52,
+  );
+  maples.frustumCulled = false;
+  for (let n = 0; n < 52; n++)
+    maples.setColorAt(
+      n,
+      new T.Color([0xf04c20, 0xa21913, 0xff952c, 0xe13409][n % 4]),
+    );
+  scene.add(maples);
+  const rim = new T.DirectionalLight(0xff8137, 3);
+  rim.position.set(2, 2, -4);
+  scene.add(rim);
   const dark = "#231a25",
     red = "#ff421d",
     gold = "#f8ac4a",
@@ -557,6 +603,272 @@ export function world(scene: T.Scene) {
         w + 2 - j * 0.5,
       );
   }
+
+  // Moon Gate garden. Keep the low planting outside the walking corridor.
+  const paper = new T.SphereGeometry(0.5, 12, 8);
+  const bulbs: { x: number; y: number; z: number; size: number }[] = [];
+  function chochin(x: number, y: number, z: number, size: number) {
+    bulbs.push({ x, y, z, size });
+    for (const a of [-1, 1])
+      put(
+        pole,
+        dark,
+        x,
+        y + a * 0.47 * size,
+        z,
+        size * 0.56,
+        size * 0.14,
+        size * 0.56,
+      );
+    put(pole, gold, x, y - 0.65 * size, z, 0.04, size * 0.25, 0.04);
+    put(pole, red, x, y - 0.88 * size, z, 0.055, size * 0.29, 0.055);
+  }
+  for (const side of [-1, 1]) {
+    for (const z of [36.3, 40.1, 48, 53]) {
+      branch(new T.Vector3(side * 4.9, 0, z), -side * 0.57, 1.85, 0.45, 2);
+    }
+    for (let k = 0; k <= 14; k++) {
+      const x = side * 4.15,
+        z = 32 + k * 2;
+      put(box, "#73231b", x, 0.57, z, 0.15, 1.3, 0.15);
+      put(box, gold, x, 1.18, z, 0.2, 0.1, 0.2);
+      if (k < 14) {
+        for (const y of [0.38, 0.94])
+          put(box, "#aa3420", x, y, z + 1, 0.12, 0.115, 2);
+        put(box, dark, x, 1.025, z + 1, 0.16, 0.058, 2);
+        for (let j = 1; j <= 7; j++)
+          put(box, "#802220", x, 0.63, z + j * 0.25, 0.05, 0.61, 0.066);
+      }
+    }
+    for (let j = 0; j < 116; j++) {
+      const z = 32 + j * 0.24,
+        x = side * (3.22 + r() * 0.56),
+        h = 0.13 + r() * 0.28;
+      put(rock, "#42484d", x, 0.04, z, 0.48, h, 0.56);
+      put(
+        rock,
+        j % 3 ? "#69772d" : "#888738",
+        x,
+        h * 0.78,
+        z,
+        0.42,
+        h * 0.46,
+        0.42,
+      );
+      for (let k = 0; k < 5; k++) {
+        const vx = x - side * (0.16 + r() * 0.48),
+          vy = 0.16 + r() * 0.32;
+        put(
+          leaf,
+          "#809641",
+          vx,
+          vy * 0.5,
+          z,
+          0.036,
+          vy * 0.75,
+          0.044,
+          r() - 0.5,
+          r() * 3,
+        );
+        if (k % 2 === 0)
+          put(
+            leaf,
+            j % 2 ? "#ffd677" : "#f7401e",
+            vx,
+            vy,
+            z,
+            0.052,
+            0.098,
+            0.05,
+            r() - 0.5,
+          );
+      }
+    }
+    for (const z of [34, 40, 46, 52]) {
+      const x = side * 3.9;
+      put(pole, dark, x, 1.65, z, 0.095, 3.4, 0.095);
+      put(rock, gold, x, 3.39, z, 0.085, 0.115, 0.085);
+      let prev = new T.Vector3(x, 3.24, z);
+      for (let k = 1; k <= 12; k++) {
+        const p = new T.Vector3(
+          x,
+          3.24 - 0.85 * Math.sin((Math.PI * k) / 12),
+          z + k / 2,
+        );
+        beam(dark, prev, p, 0.035);
+        if (k % 3 === 1) chochin(x, p.y - 0.25, p.z, 0.44);
+        prev = p;
+      }
+    }
+  }
+  // Ash river district. Deep eaves, glowing shoji and gold roof ridges.
+  const windows: T.Matrix4[] = [];
+  function inn(x: number, z: number, width: number, floors: number) {
+    for (let n = 0; n < floors; n++) {
+      const y = n * 1.82 + 0.86,
+        w = width - n * 0.24;
+      put(box, "#381f28", x, y, z, w, 1.88, w);
+      for (const side of [-1, 1]) {
+        for (let j = -2; j <= 2; j++) {
+          const offset = j * w * 0.178;
+          for (const across of [false, true]) {
+            const dx = across ? side * w * 0.505 : offset,
+              dz = across ? offset : side * w * 0.505;
+            dummy.position.set(x + dx, y, z + dz);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.set(
+              across ? 0.04 : w * 0.148,
+              0.86,
+              across ? w * 0.148 : 0.04,
+            );
+            dummy.updateMatrix();
+            windows.push(dummy.matrix.clone());
+            put(
+              box,
+              dark,
+              x + dx * 1.015,
+              y,
+              z + dz * 1.015,
+              across ? 0.05 : 0.026,
+              0.89,
+              across ? 0.026 : 0.05,
+            );
+          }
+        }
+        for (const dy of [-0.51, 0.16, 0.5]) {
+          put(box, dark, x, y + dy, z + side * w * 0.52, w, 0.055, 0.08);
+          put(box, dark, x + side * w * 0.52, y + dy, z, 0.08, 0.055, w);
+        }
+        for (const corner of [-1, 1]) {
+          put(
+            pole,
+            red,
+            x + corner * w * 0.49,
+            y,
+            z + side * w * 0.49,
+            0.14,
+            1.9,
+            0.14,
+          );
+        }
+      }
+      for (let k = 0; k < 5; k++) {
+        const edge = w + 1.32 - k * 0.46;
+        put(
+          box,
+          k === 0 ? "#182032" : roof,
+          x,
+          y + 0.77 + k * 0.1,
+          z,
+          edge,
+          0.13,
+          edge,
+        );
+      }
+      put(box, gold, x, y + 0.684, z, w + 1.23, 0.036, w + 1.23);
+    }
+  }
+  for (const sign of [-1, 1]) {
+    inn(sign * 6.9, 17.7, 3.7, 2);
+    inn(sign * 8.1, 23.3, 4.1, 1);
+    inn(sign * 7.4, 11, 4.1, 3);
+    for (let j = 0; j < 9; j++) {
+      const z = 13.45 + j * 2;
+      put(box, dark, sign * 3.15, 0.94, z, 0.26, 0.15, 0.26);
+      for (const height of [0.24, 0.69])
+        put(box, "#6d2528", sign * 3.15, height, z, 0.16, 0.08, 0.16);
+      if (j % 3 === 0) {
+        put(pole, dark, sign * 3.15, 1.46, z, 0.09, 1.45, 0.09);
+        put(box, dark, sign * 3.15, 2.18, z, 0.13, 0.09, 1.25);
+        chochin(sign * 3.15, 1.9, z + 0.48, 0.45);
+        chochin(sign * 3.15, 1.9, z - 0.48, 0.45);
+      }
+    }
+    for (const x of [1.61, 2.88]) {
+      put(box, "#38202a", sign * x, 0.003, 21.52, 0.122, 0.008, 17);
+      for (let j = 0; j < 34; j++)
+        put(
+          pole,
+          "#bb814a",
+          sign * x,
+          0.01,
+          13.46 + j * 0.5,
+          0.056,
+          0.012,
+          0.056,
+        );
+    }
+  }
+  const panes = new T.InstancedMesh(
+    box,
+    new T.MeshBasicMaterial({ color: 0xffb459 }),
+    windows.length,
+  );
+  windows.forEach((matrix, i) => {
+    panes.setMatrixAt(i, matrix);
+    panes.setColorAt(
+      i,
+      new T.Color(i % 7 === 1 ? 0x453237 : i % 3 ? 0xffefcf : 0xff9761),
+    );
+  });
+  scene.add(panes);
+  const silk = document.createElement("canvas");
+  silk.width = 16;
+  silk.height = 128;
+  const paint = silk.getContext("2d")!,
+    wash = paint.createLinearGradient(0, 0, 0, 128);
+  for (const [v, tint] of [
+    [0, "#4e1914"],
+    [0.25, "#ff873a"],
+    [0.5, "#fff3b5"],
+    [0.75, "#ff873a"],
+    [1, "#4e1914"],
+  ] as const)
+    wash.addColorStop(v, tint);
+  paint.fillStyle = wash;
+  paint.fillRect(0, 0, 16, 128);
+  paint.fillStyle = "#511e2277";
+  for (let row = 0; row < 128; row += 8) paint.fillRect(0, row, 16, 1);
+  const ribs = new T.CanvasTexture(silk);
+  ribs.colorSpace = T.SRGBColorSpace;
+  const lamps = new T.InstancedMesh(
+    paper,
+    new T.MeshBasicMaterial({ map: ribs }),
+    bulbs.length,
+  );
+  bulbs.forEach(({ x, y, z, size }, i) => {
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(size * 0.83, size, size * 0.83);
+    dummy.updateMatrix();
+    lamps.setMatrixAt(i, dummy.matrix);
+    lamps.setColorAt(i, new T.Color(i % 2 ? 0xff9958 : 0xfff1c8));
+  });
+  scene.add(lamps);
+  const reflections = new T.InstancedMesh(
+    box,
+    new T.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    }),
+    280,
+  );
+  for (let k = 0; k < reflections.count; k++)
+    reflections.setColorAt(k, new T.Color(k % 3 ? 0xffb465 : 0xbcd8ed));
+  scene.add(reflections);
+  const ripple = new T.InstancedMesh(
+    new T.RingGeometry(0.93, 1, 22),
+    new T.MeshBasicMaterial({
+      color: 0xbeddf4,
+      blending: T.AdditiveBlending,
+      transparent: true,
+      opacity: 0.29,
+      depthWrite: false,
+    }),
+    100,
+  );
+  scene.add(ripple);
   const marker = new T.Group();
   scene.add(marker);
   for (const size of [0.18, 0.28]) {
@@ -582,6 +894,7 @@ export function world(scene: T.Scene) {
       m.setMatrixAt(i, matrix);
       m.setColorAt(i, color);
     });
+    m.receiveShadow = true;
     scene.add(m);
   }
   const drift = new T.InstancedMesh(leaf, new T.MeshBasicMaterial(), 210);
@@ -590,13 +903,163 @@ export function world(scene: T.Scene) {
     return [r() * 14 - 7, r() * 8, r() * 10 - 8, 0.5 + r()];
   });
   scene.add(drift);
-  return (t: number, zFocus = 0, goal?: number) => {
+
+  const drops = new T.BufferGeometry(),
+    coords = new T.BufferAttribute(new Float32Array(6 * 860), 3);
+  drops.setAttribute("position", coords);
+  const rain = new T.LineSegments(
+    drops,
+    new T.LineBasicMaterial({
+      color: 0xc2e2ff,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+    }),
+  );
+  rain.frustumCulled = false;
+  scene.add(rain);
+  const motes = new T.BufferGeometry(),
+    glints = new T.BufferAttribute(new Float32Array(3 * 95), 3);
+  motes.setAttribute("position", glints);
+  const fireflies = new T.Points(
+    motes,
+    new T.PointsMaterial({
+      size: 0.045,
+      blending: T.AdditiveBlending,
+      color: 0xffd46a,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  fireflies.frustumCulled = false;
+  scene.add(fireflies);
+  const lightBlue = new T.Color();
+  const fog = scene.fog as T.FogExp2,
+    sky = scene.background as T.Color;
+  return (
+    t: number,
+    zFocus = 0,
+    goal?: number,
+    chapter = -1,
+    flash = 0,
+    title = false,
+  ) => {
+    const low = settings.quality === "Performance";
+    sun.castShadow = settings.quality === "High";
+    sun.position.z = zFocus - 6;
+    sun.target.position.z = zFocus;
+    const i = chapter + 1;
+    sky.setHex([0x86bed2, 0xffbc72, 0x657790, 0x18284c][i]);
+    fog.color.setHex([0x4885a2, 0xc97a56, 0x495d78, 0x264069][i]);
+    fog.density = [0.047, 0.041, 0.069, 0.05][i];
+    sun.color.setHex([0xffedc1, 0xffac57, 0xc4ddff, 0x96caff][i]);
+    sun.intensity = [2.65, 3.4, 1.95, 2.1][i] + flash * 3;
+    fill.color.setHex(chapter === 1 ? 0x94bbeb : 0xffc09a);
+    fog.color.lerp(sun.color, 0.34 * flash);
+    sky.lerp(sun.color, 0.55 * flash);
+    lamps.visible = chapter < 2 && chapter >= 0;
+    panes.visible = chapter === 1 || chapter === 0;
+    ripple.visible = reflections.visible = chapter === 1;
+    if (chapter === 1) {
+      dummy.rotation.set(0, 0, 0);
+      for (let k = 0; k < reflections.count; k++) {
+        const side = k % 2 ? 1 : -1;
+        dummy.position.set(
+          side * (3.22 + ((k * 1.341) % 2.8)),
+          -0.055,
+          13 + ((k * 1.437) % 16) + 0.06 * Math.sin(t * 3 + k),
+        );
+        dummy.scale.set(0.03, 0.006, 0.1 + 0.32 * (1 + Math.sin(k + t * 2)));
+        dummy.updateMatrix();
+        reflections.setMatrixAt(k, dummy.matrix);
+      }
+      reflections.instanceMatrix.needsUpdate = true;
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      for (let k = 0; k < ripple.count; k++) {
+        const p = (t * 1.9 + k * 0.391) % 1;
+        dummy.position.set(
+          ((k * 2.33) % 6) - 3,
+          0.021,
+          13 + ((k * 3.411) % 16),
+        );
+        dummy.scale.setScalar(0.18 * p);
+        dummy.updateMatrix();
+        ripple.setMatrixAt(k, dummy.matrix);
+        ripple.setColorAt(k, lightBlue.setScalar(0.8 * (1 - p)));
+      }
+      ripple.instanceMatrix.needsUpdate = true;
+      if (ripple.instanceColor) ripple.instanceColor.needsUpdate = true;
+    }
+    rain.visible = chapter === 1;
+    fireflies.visible = chapter === 2;
+    drift.visible = chapter < 1;
+    drift.count = low ? 90 : 210;
+    if (rain.visible) {
+      rain.position.z = zFocus;
+      const count = low ? 320 : 860;
+      drops.setDrawRange(0, count * 2);
+      for (let k = 0; k < count; k++) {
+        const y = 9 - ((t * (8 + (k % 5)) + k * 0.379) % 9);
+        const x = ((k * 7.395) % 18) - 9 + 0.24 * y;
+        const z = ((k * 3.3247) % 18) - 14;
+        coords.setXYZ(2 * k, x, y, z);
+        coords.setXYZ(2 * k + 1, x + 0.06, y + 0.25, z);
+      }
+      coords.needsUpdate = true;
+    }
+    if (fireflies.visible) {
+      fireflies.position.z = zFocus;
+      fireflies.material.opacity = 0.75 + 0.22 * Math.sin(3 * t);
+      for (let k = 0; k < 95; k++)
+        glints.setXYZ(
+          k,
+          Math.sin(k * 3.7) * 6 + Math.sin(t * 0.5 + k),
+          1.45 + Math.cos(t * 0.65 + k * 2.31) + 0.4 * Math.sin(k + t),
+          (-k % 13) + Math.cos(k + t * 0.4),
+        );
+      glints.needsUpdate = true;
+    }
+
     marker.visible = halo.visible = goal !== undefined;
     marker.position.set(0, 1.7 + 0.12 * Math.sin(t * 3), goal ?? 0);
     halo.position.z = goal ?? 0;
     marker.children[0].rotation.z = t;
     drift.position.z = zFocus;
-    moon.position.z = zFocus - 35;
+    maples.visible = rim.visible = title;
+    if (title) {
+      sky.setHex(0xefa167);
+      fog.color.setHex(0x784754);
+      fog.density = 0.076;
+      sun.color.setHex(0xffba72);
+      moon.position.set(0.56, 4.1, -9);
+      moon.scale.setScalar(0.58);
+      moon.material.color.setHex(0xffd18a);
+      haloLight.position.set(0.56, 4.1, -8.8);
+      haloLight.scale.setScalar(14);
+      haloLight.material.color.setHex(0xff6731);
+      for (let j = 0; j < 52; j++) {
+        const z = -4.3 + ((j * 3.73) % 6.4);
+        const p = (t * (0.12 + (j % 7) * 0.008) + j * 0.37) % 1;
+        dummy.position.set(
+          -4 + ((j * 1.837 + t * 0.45) % 8) + 0.34 * Math.sin(t + j),
+          4.1 - 4.6 * p,
+          z,
+        );
+        dummy.rotation.set(t + j * 0.42, j + t * 0.84, t * 0.51 + j);
+        dummy.scale.setScalar(0.019 + (j % 6) * 0.006);
+        dummy.updateMatrix();
+        maples.setMatrixAt(j, dummy.matrix);
+      }
+      maples.instanceMatrix.needsUpdate = true;
+    } else {
+      moon.position.set(8, 7, zFocus - 35);
+      moon.scale.setScalar(1);
+      moon.material.color.setHex(0xfff6d6);
+      haloLight.position.set(13, 10, -34);
+      haloLight.scale.setScalar(23);
+      haloLight.material.color.setHex(0xffe8bb);
+    }
+    if (!drift.visible) return;
 
     for (let i = 0; i < seeds.length; i++) {
       const seedRow = seeds[i];

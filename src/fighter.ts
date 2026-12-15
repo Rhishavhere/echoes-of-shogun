@@ -53,6 +53,7 @@ export function fighter(
     z: number,
   ) {
     const m = new T.Mesh(geo, material(c));
+    m.castShadow = true;
     m.position.set(x, y, z);
     g.add(m);
     return m;
@@ -104,11 +105,12 @@ export function fighter(
     m.scale.z = depth;
     return m;
   }
-  layer(body, cloth, 0.31, 0.56, 0.335, 0.19, 0.61);
-  layer(body, cloth, 0.01, 0.27, 0.2, 0.32, 0.68);
-  layer(body, ink, 0.115, 0.15, 0.244, 0.25, 0.74);
-  layer(body, belt, 0.14, 0.04, 0.25, 0.25, 0.76);
-  layer(body, skin, 0.61, 0.22, 0.105, 0.11);
+  layer(body, cloth, 0.31, 0.56, 0.292, 0.164, 0.63);
+  layer(body, cloth, 0.01, 0.27, 0.173, 0.293, 0.68);
+  layer(body, ink, 0.115, 0.15, 0.213, 0.221, 0.745);
+  layer(body, belt, 0.14, 0.04, 0.218, 0.221, 0.76);
+  layer(body, skin, 0.61, 0.22, 0.096, 0.102);
+  head.scale.set(0.95, 0.99, 0.95);
   oval(head, skin, 0, 0.025, 0.02, 0.162, 0.207, 0.17);
   oval(head, hair, 0, 0.109, -0.028, 0.197, 0.204, 0.19);
   oval(head, hair, 0, 0.252, -0.111, 0.085, 0.118, 0.095);
@@ -134,7 +136,7 @@ export function fighter(
       rival ? belt : "#887967",
       sign * 0.084,
       0.432,
-      0.158,
+      0.141,
       0.048,
       0.235,
       0.032,
@@ -172,10 +174,27 @@ export function fighter(
       0,
       0.55 + j * 0.036,
       0,
-      0.292 - j * 0.02,
+      0.248 - j * 0.017,
       0.084,
-      0.228,
+      0.2,
     ).rotation.z = 0.22 - j * 0.17;
+  const trim = rival ? belt : "#d49c4e";
+  // Contrasting woven hem and a narrow obi cord.
+  layer(body, ink, -0.1, 0.039, 0.277, 0.296, 0.7);
+  layer(body, trim, -0.093, 0.008, 0.283, 0.286, 0.704);
+  layer(body, trim, 0.159, 0.009, 0.221, 0.221, 0.77);
+  layer(body, trim, 0.121, 0.008, 0.223, 0.223, 0.765);
+  const brooch = box(body, trim, 0, 0.138, 0.175, 0.066, 0.066, 0.014);
+  brooch.rotation.z = Math.PI / 4;
+  box(body, ink, 0, 0.138, 0.184, 0.038, 0.038, 0.01).rotation.z = Math.PI / 4;
+  for (const s of [-1, 1]) {
+    oval(head, skin, s * 0.146, 0, 0.012, 0.032, 0.061, 0.033);
+    oval(head, hair, s * 0.13, 0.115, 0.105, 0.034, 0.102, 0.032).rotation.z =
+      -s * 0.28;
+    // Second collar edge follows the crossed lapels.
+    oval(body, ink, s * 0.113, 0.433, 0.135, 0.021, 0.197, 0.024).rotation.z =
+      -s * 0.58;
+  }
   // Stitched circular crest on the back
   const crest = add(
     body,
@@ -183,31 +202,40 @@ export function fighter(
     ink,
     0,
     0.362,
-    -0.17,
+    -0.154,
   );
   crest.rotation.x = -0.15;
+  const piping = add(
+    body,
+    new T.TorusGeometry(0.102, 0.0035, 5, 32),
+    trim,
+    0,
+    0.362,
+    -0.154,
+  );
+  piping.rotation.x = crest.rotation.x;
   for (let i = 0; i < 3; i++)
     oval(
       body,
       ink,
       Math.sin(i * 2.094) * 0.042,
       0.36 + Math.cos(i * 2.094) * 0.042,
-      -0.177,
+      -0.16,
       0.029,
       0.028,
       0.012,
     );
-  layer(body, "#bc854a", 0.075, 0.014, 0.253, 0.254, 0.76);
+  layer(body, "#bc854a", 0.075, 0.014, 0.224, 0.226, 0.76);
   for (const s of [-1, 1]) {
-    const end = group(body, s * 0.054, 0.13, -0.19);
+    const end = group(body, s * 0.054, 0.13, -0.17);
     end.rotation.z = s * 0.32;
     end.rotation.x = 0.22;
     box(end, belt, 0, -0.13, 0, 0.067, 0.29, 0.024);
     box(end, "#ffd089", 0, -0.25, 0, 0.07, 0.011, 0.027);
-    oval(body, belt, s * 0.048, 0.136, -0.19, 0.071, 0.055, 0.066);
+    oval(body, belt, s * 0.048, 0.136, -0.17, 0.071, 0.055, 0.066);
   }
   const tails = [0, 1].map((i) => {
-    const base = group(body, 0, 0.57, -0.186);
+    const base = group(body, 0, 0.57, -0.165);
     let joint = base;
     return Array.from({ length: 12 }, (_, j) => {
       joint = group(joint, 0, 0, j ? -0.087 : 0);
@@ -217,52 +245,78 @@ export function fighter(
         0,
         0,
         -0.05,
-        0.123 - j * 0.004,
+        0.108 - j * 0.0035,
         0.018,
         0.104,
       );
+      if (j === 9 || j === 11)
+        box(joint, "#fbc567", 0, 0, -0.067, 0.11 - j * 0.0035, 0.019, 0.011);
       return joint;
     });
   });
   const arms = [-1, 1].map((s) => {
-    const leg = group(root, s * 0.19, 0.85, -s * 0.074);
+    const leg = group(root, s * 0.157, 0.85, -s * 0.074);
     leg.rotation.z = s * 0.26;
     leg.rotation.x = -s * 0.2;
-    layer(leg, ink, -0.23, 0.49, 0.195, 0.137);
-    oval(leg, ink, 0, -0.38, 0, 0.177, 0.199, 0.175);
+    layer(leg, ink, -0.111, 0.18, 0.094, 0.141);
+    layer(leg, ink, -0.33, 0.264, 0.141, 0.11);
+    oval(leg, ink, 0, -0.38, 0, 0.144, 0.177, 0.143);
+    for (const dir of [-1, 1]) {
+      const fold = oval(
+        leg,
+        "#242236",
+        s * 0.098,
+        -0.255,
+        dir * 0.073,
+        0.034,
+        0.164,
+        0.035,
+      );
+      fold.rotation.z = -s * 0.08;
+    }
     const knee = group(leg, 0, -0.38, 0);
-    layer(knee, "#352932", -0.25, 0.34, 0.102, 0.08);
+    layer(knee, "#352932", -0.25, 0.34, 0.09, 0.073);
     for (let j = 0; j < 4; j++)
       layer(
         knee,
         "#79574a",
         -0.19 - j * 0.046,
         0.026,
-        0.104 - j * 0.005,
-        0.104 - j * 0.005,
+        0.094 - j * 0.004,
+        0.094 - j * 0.004,
       );
-    oval(knee, ink, 0, -0.41, 0.057, 0.117, 0.095, 0.19);
-    const arm = group(body, s * 0.297, 0.487);
-    oval(arm, cloth, 0, -0.097, 0, 0.149, 0.209, 0.159);
-    layer(arm, cloth, -0.21, 0.206, 0.128, 0.159);
-    layer(arm, rival ? belt : "#aa987d", -0.301, 0.035, 0.164, 0.16);
+    oval(knee, ink, 0, -0.41, 0.057, 0.105, 0.095, 0.176);
+    layer(knee, ink, -0.132, 0.056, 0.104, 0.095);
+    layer(knee, trim, -0.149, 0.011, 0.101, 0.1);
+    oval(knee, ink, 0, -0.239, 0.08, 0.046, 0.143, 0.02);
+    oval(knee, trim, 0, -0.216, 0.099, 0.016, 0.022, 0.005);
+    oval(knee, "#50352b", 0, -0.468, 0.056, 0.11, 0.035, 0.182);
+    const arm = group(body, s * 0.259, 0.487);
+    oval(arm, cloth, 0, -0.097, 0, 0.122, 0.2, 0.134);
+    layer(arm, cloth, -0.21, 0.206, 0.109, 0.132);
+    layer(arm, rival ? belt : "#aa987d", -0.301, 0.035, 0.136, 0.134);
     const fore = group(arm, 0, -0.337);
-    layer(fore, skin, -0.138, 0.32, 0.094, 0.069);
+    layer(fore, skin, -0.138, 0.32, 0.084, 0.063);
     for (let j = 0; j < 6; j++)
       layer(
         fore,
         j % 2 ? "#59322a" : "#794735",
         -0.1 - j * 0.037,
         0.043,
-        0.101 - j * 0.005,
-        0.1 - j * 0.005,
+        0.09 - j * 0.004,
+        0.089 - j * 0.004,
       );
     oval(fore, skin, 0, -0.348, 0.018, 0.1, 0.11, 0.102);
     for (let n = -1.5; n < 2; n++)
       oval(fore, skin, n * 0.039, -0.401, 0.047, 0.026, 0.052, 0.052);
     oval(fore, skin, -s * 0.07, -0.346, 0.074, 0.045, 0.072, 0.038);
-    layer(fore, belt, -0.273, 0.023, 0.086, 0.088);
-    layer(arm, ink, -0.27, 0.016, 0.16, 0.16);
+    layer(fore, belt, -0.273, 0.023, 0.075, 0.077);
+    layer(arm, ink, -0.27, 0.016, 0.134, 0.134);
+    layer(arm, trim, -0.247, 0.009, 0.132, 0.133);
+    layer(fore, ink, -0.062, 0.038, 0.096, 0.097);
+    layer(fore, trim, -0.084, 0.012, 0.094, 0.094);
+    oval(fore, ink, 0, -0.325, -0.039, 0.099, 0.078, 0.071);
+    box(fore, trim, 0, -0.334, -0.107, 0.039, 0.039, 0.009).rotation.z = 0.785;
     const streak = new T.Mesh(
       new T.ConeGeometry(0.085, 0.56, 12),
       new T.MeshBasicMaterial({
@@ -274,7 +328,16 @@ export function fighter(
     );
     streak.position.y = -0.07;
     fore.add(streak);
-    return { arm, fore, s, leg, knee, streak };
+    return {
+      arm,
+      fore,
+      wrist: group(fore, 0, -0.35, 0),
+      s,
+      leg,
+      knee,
+      ankle: group(knee, 0, -0.41, 0),
+      streak,
+    };
   });
   const shadow = new T.Mesh(
     new T.PlaneGeometry(1.88, 1.88),
@@ -291,7 +354,7 @@ export function fighter(
   root.add(shadow);
   for (const sign of [-1, 1]) {
     const foot = shadow.clone();
-    foot.position.set(0.392 * sign, 0.017, sign * 0.08);
+    foot.position.set(0.359 * sign, 0.017, sign * 0.08);
     foot.scale.set(0.24, 0.36, 1);
     root.add(foot);
   }
@@ -317,13 +380,36 @@ export function fighter(
     target: { x: 0, y: -0.13, z: 0.39, roll: 0 },
     weight: 0,
   }));
+  const crown = group(head, 0, 0.1, 0),
+    mantle = group(body, 0, 0.56, 0);
+  if (rival)
+    for (const sign of [-1, 1]) {
+      box(crown, belt, sign * 0.17, 0.14, 0.19, 0.055, 0.34, 0.045).rotation.z =
+        -sign * 0.97;
+      box(crown, belt, sign * 0.31, 0.29, 0.19, 0.035, 0.19, 0.045).rotation.z =
+        -sign * 0.26;
+      for (let i = 0; i < 3; i++)
+        box(
+          mantle,
+          i === 2 ? belt : ink,
+          sign * (0.217 + i * 0.015),
+          -0.045 * i,
+          0,
+          0.205,
+          0.045,
+          0.31,
+        ).rotation.z = -sign * 0.24;
+    }
   let advance = 0,
     lean = 0,
     drop = 0;
   return {
     root,
     head,
+    joints: { body, arms },
     costume(i: number) {
+      crown.visible = i === 2;
+      mantle.visible = i > 0;
       material(cloth).color.set(["#994135", "#1a565e", "#323046"][i]);
       material(belt).color.set(["#ffc479", "#abd9e5", "#d38d31"][i]);
     },
@@ -364,6 +450,18 @@ export function fighter(
       dt = 1 / 60,
     ) {
       const blend = 1 - Math.exp(-dt * ARM_SMOOTHING_RATE);
+      // Drop invalid tracker frames before they poison the smoothed joints.
+      if (
+        control &&
+        (!Number.isFinite(control.lean) ||
+          !Number.isFinite(control.drop) ||
+          control.hands.some(
+            (hand) =>
+              hand &&
+              ![hand.x, hand.y, hand.z, hand.roll].every(Number.isFinite),
+          ))
+      )
+        control = undefined;
       lean += ((control?.lean ?? 0) - lean) * blend;
       drop += ((control?.drop ?? 0) - drop) * blend;
       // Follow measured reach independently of the combat cooldown.
@@ -427,7 +525,7 @@ export function fighter(
       }
       root.position.set(
         (rival ? 1 : -1) *
-          (0.82 - Math.max(0.6 * strike, advance * 0.49) + hit * 0.36) +
+          (0.82 - Math.max(0.6 * strike, advance * 0.49) + hit * 0.68) +
           (1 - mix) * 0.19,
         0,
         (rival ? -2.5 : 0.98) * (1 - mix) + slip * d.direction * 0.48,
@@ -442,13 +540,23 @@ export function fighter(
       const isRightCross = side === -1;
       const coilScale =
         rival && d.enemyReadReason !== "alternating" ? 0.72 : 0.55;
-      const readYaw = readBrace && !anyGuard ? d.anticipatedSide * 0.14 : 0;
+      const twist = control?.free
+        ? T.MathUtils.clamp(
+            ((control.hands[1]?.z ?? 0.39) - (control.hands[0]?.z ?? 0.39)) *
+              0.7,
+            -0.25,
+            0.25,
+          )
+        : 0;
+      const readYaw =
+        twist * (1 - strike) +
+        (readBrace && !anyGuard ? d.anticipatedSide * 0.14 : 0);
       body.rotation.set(
         0.08 +
           (anyGuard ? 0.14 : 0) +
           Math.max(drop, d.direction === 0 ? slip : 0) * 0.34 +
           strike * (isRightCross ? 0.38 : 0.3) +
-          advance * 0.14 -
+          advance * 0.21 -
           hit * 1.85 -
           wind * 0.28,
         -side * strike * (isRightCross ? 0.46 : 0.34) +
@@ -457,9 +565,9 @@ export function fighter(
         0.02 * Math.sin(t * 2) + slip * d.direction * 0.18 + lean * 0.25,
       );
       arms.forEach(({ arm, fore, s, leg, knee, streak }, index) => {
-        knee.rotation.x = 0;
+        knee.rotation.x = 0.16 * advance + 0.12 * strike + 0.23 * hit;
         leg.rotation.set(
-          -s * 0.2 - strike * s * side * 0.19,
+          -knee.rotation.x * 0.55 - s * 0.2 - strike * s * side * 0.19,
           0,
           s * (0.26 + strike * 0.11),
         );
@@ -513,10 +621,15 @@ export function fighter(
       tails.forEach((tail, i) =>
         tail.forEach((j, k) => {
           j.rotation.y =
-            k === 0 ? -0.95 + i * 0.15 : Math.sin(4 * t - k * 0.59 + i) * 0.108;
+            k === 0
+              ? -0.95 + i * 0.15
+              : Math.sin(4 * t - k * 0.59 + i) * 0.09 +
+                Math.sin(2.4 * t - k * 0.31) * 0.026;
           j.rotation.x =
-            k === 0 ? -0.28 - i * 0.19 : Math.cos(4 * t - k * 0.5 + i) * 0.082;
-          j.rotation.z = k === 0 ? 0.58 : 0.065;
+            k === 0
+              ? -0.17 - i * 0.163 + strike * 0.21
+              : Math.cos(4 * t - k * 0.5 + i) * 0.076;
+          j.rotation.z = k === 0 ? 0.54 : 0.05;
         }),
       );
     },

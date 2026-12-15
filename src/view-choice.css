@@ -1,0 +1,83 @@
+.view-choice {
+  background: radial-gradient(ellipse at 50% 40%, #171c26ba, #050c15f7);
+  text-align: center;
+}
+.view-choice small {
+  letter-spacing: 0.28em;
+}
+.view-choice h2 {
+  font-size: min(5.5vw, 9vh);
+  margin: 1.3vh auto 4vh;
+  text-shadow: 0 3px 18px #000;
+}
+.view-choice > div {
+  animation: rise 0.4s both;
+  width: min(85vw, 144vh, 1440px);
+}
+.view-pair {
+  display: grid;
+  gap: 2vw;
+  grid-template-columns: 1fr 1fr;
+}
+.view-pair button {
+  min-width: 0;
+  position: relative;
+  background: #0c1520e6;
+  padding: 0 0 2.6vh;
+  text-align: left;
+  border: 1px solid #97795688;
+  overflow: hidden;
+  text-transform: none;
+  letter-spacing: 0;
+  box-shadow: 0 12px 24px #02071166;
+}
+.view-pair canvas {
+  position: static;
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16/9;
+  mask-image: linear-gradient(#000 75%, #0005);
+}
+.view-pair span {
+  display: flex;
+  align-items: center;
+  gap: 1vw;
+  margin: 1.3vh 2vw;
+  font: normal min(3vw, 5.3vh) Georgia;
+  color: #fff2d7;
+}
+.view-pair b {
+  display: grid;
+  place-items: center;
+  font: 600 0.48em Arial;
+  background: #9d311e;
+  color: #ffe4b7;
+  width: 1.9em;
+  height: 1.9em;
+  border: 1px solid #eda45699;
+}
+.view-pair em {
+  display: block;
+  margin: 0 2vw;
+  color: #edce9a;
+  font: italic clamp(13px, 1.25vw, 24px)/1.25 Georgia;
+}
+.view-pair button:hover,
+.view-pair button:focus-visible {
+  outline: none;
+  transform: translateY(-0.7vh);
+  border-color: #ffd896;
+  box-shadow:
+    0 4px #c44a23,
+    0 0 24px #f09b5222;
+}
+.view-choice p {
+  font: clamp(13px, 1.14vw, 22px) Georgia;
+  color: #f8e1bf;
+  margin: 4.2vh auto 0;
+}
+.view-choice kbd {
+  font: 12px Arial;
+  margin: 0 0.35em;
+}

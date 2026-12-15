@@ -20,8 +20,9 @@ const bundled = process.env.SHOGUN_DESKTOP === "1";
 const host = bundled
   ? (addresses[0] ?? "127.0.0.1")
   : (process.argv[2] ?? addresses[0]);
-const pcPort = bundled ? 4283 : 4193,
-  phonePort = bundled ? 4282 : 4192;
+const pcPort = bundled ? Number(process.env.SHOGUN_PC_PORT) || 4283 : 4193,
+  phonePort = bundled ? Number(process.env.SHOGUN_PHONE_PORT) || 4282 : 4192,
+  posePort = Number(process.env.SHOGUN_POSE_PORT) || 4284;
 const diagnostics = process.env.MOTION_DEBUG === "1";
 if (!addresses.includes(host) && host !== "127.0.0.1")
   throw Error(
@@ -128,7 +129,9 @@ const pc = createServer((req, res) =>
       ? game.replace(
           "<head>",
           '<head><meta name="hand-relay" content="enabled">' +
-            (bundled ? '<meta name="pose-worker" content="enabled">' : "") +
+            (bundled
+              ? '<meta name="pose-worker" content="' + posePort + '">'
+              : "") +
             (diagnostics ? '<meta name="motion-debug" content="enabled">' : ""),
         )
       : null,
@@ -144,6 +147,17 @@ pc.on("upgrade", (req, socket, head) => {
   hub.handleUpgrade(req, socket, head, (ws) => {
     desktop?.terminate();
     desktop = ws;
+    ws.on("message", (data, binary) => {
+      if (binary || desktop !== ws) return;
+      const command = data.toString();
+      slots.forEach(({ ws: phone }, i) => {
+        if (
+          phone?.readyState === 1 &&
+          (command === "center" || command === "hit" + i)
+        )
+          phone.send(command === "center" ? "center" : "hit");
+      });
+    });
     ws.on("error", () => ws.terminate());
     for (let i = 0; i < 2; i++) {
       slots[i].ws?.terminate();
@@ -323,6 +337,6 @@ try {
   await listen(phone, phonePort, host);
 } catch (e) {
   console.error(e.message);
-  if (!bundled) process.exit(1);
+  if (!bundled || process.env.SHOGUN_LAUNCH) process.exit(1);
 }
 console.log("Open", local, "and choose Character. Phone controllers", origin);

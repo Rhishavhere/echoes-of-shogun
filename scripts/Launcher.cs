@@ -53,6 +53,19 @@ class Game {
    return Process.Start(info);
  }
  static void Stop(Process p){try{if(p!=null&&!p.HasExited)p.Kill();}catch(InvalidOperationException){}}
+ // Keep the normal origin when possible so saved progress remains available.
+ static bool Available(int port,bool lan){
+   var listener=new System.Net.Sockets.TcpListener(lan?System.Net.IPAddress.Any:System.Net.IPAddress.Loopback,port);
+   try{listener.ExclusiveAddressUse=true;listener.Start();return true;}
+   catch(System.Net.Sockets.SocketException){return false;}
+   finally{listener.Stop();}
+ }
+ static int SelectPort(int preferred,bool lan=false){
+   for(int port=preferred;port<preferred+200;port+=10){
+     if(Available(port,lan))return port;
+   }
+   throw new IOException("No free local port near "+preferred);
+ }
  [STAThread] static void Main(string[] args){
    bool verify=Array.IndexOf(args,"--check-service")>=0;
    bool unique;
@@ -62,6 +75,12 @@ class Game {
     try{
       Directory.CreateDirectory(data);
       Prepare(verify);
+      int pcPort=SelectPort(4283),phonePort=SelectPort(4282,true),posePort=SelectPort(4284);
+      string local="http://127.0.0.1:"+pcPort+"/";
+      Environment.SetEnvironmentVariable("SHOGUN_PC_PORT",pcPort.ToString());
+      Environment.SetEnvironmentVariable("SHOGUN_PHONE_PORT",phonePort.ToString());
+      Environment.SetEnvironmentVariable("SHOGUN_POSE_PORT",posePort.ToString());
+      File.AppendAllText(Path.Combine(data,"relay.log"),"Game "+pcPort+" phones "+phonePort+" vision "+posePort+Environment.NewLine);
       var ready=new ManualResetEvent(false);
       bool serving=false;
       relay=Start(runtime,"phones.mjs",true,true);
@@ -79,7 +98,8 @@ class Game {
         if(!online)throw new Exception("Relay failed");
         using(var web=new System.Net.WebClient()){
           web.Proxy=null;
-          if(!web.DownloadString("http://127.0.0.1:4283/").Contains("hand-relay"))throw new Exception("Game page unavailable");
+          string html=web.DownloadString(local);
+          if(!html.Contains("<meta name=\"hand-relay\" content=\"enabled\">")||!html.Contains("<meta name=\"pose-worker\" content=\""+posePort+"\">"))throw new Exception("Game page unavailable");
         }
         return;
       }
@@ -88,15 +108,14 @@ class Game {
         Environment.SetEnvironmentVariable("SHOGUN_OFFLINE","1");
         File.AppendAllText(Path.Combine(data,"relay.log"),"Starting offline game. Phone relay unavailable.\n");
       }
-      try{worker=Start(Path.Combine(game,"python","python.exe"),"-B -u vision/openvino_worker.py --device INTEL_CPU --port 4284",true);}
+      try{worker=Start(Path.Combine(game,"python","python.exe"),"-B -u vision/openvino_worker.py --device INTEL_CPU --port "+posePort,true);}
       catch(Exception e){File.WriteAllText(Path.Combine(data,"vision.log"),e.Message);}
-      if(!ready.WaitOne(18000)||relay.HasExited)throw new Exception("Local game service could not start. Close any other copy and try again.");
       var ui=Start(runtime,"--user-data-dir=\""+data+"\"",false);
       ui.WaitForExit();
       if(ui.ExitCode!=0){
          string edge=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),@"Microsoft\Edge\Application\msedge.exe");
          if(!File.Exists(edge))edge=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Microsoft\Edge\Application\msedge.exe");
-         string url=online?"http://127.0.0.1:4283/":new Uri(Path.Combine(game,"dist","Shrine-Duel.html")).AbsoluteUri;
+         string url=online?local:new Uri(Path.Combine(game,"dist","Shrine-Duel.html")).AbsoluteUri;
          File.AppendAllText(Path.Combine(data,"launch.log"),"Opening Edge fallback\n");var browser=Start(edge,"--start-fullscreen --app="+url+" --no-first-run --disable-background-mode --user-data-dir=\""+Path.Combine(data,"Edge")+"\"",false);
          browser.WaitForExit();
       }

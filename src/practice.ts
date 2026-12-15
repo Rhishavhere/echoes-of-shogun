@@ -1,6 +1,14 @@
 import { Duel } from "./duel.ts";
 import type { Hand, Pair } from "./hands.ts";
 export const motion = {
+  sensors: [0, 1].map(() => ({
+    connected: false,
+    times: [] as number[],
+    peak: 0,
+  })),
+  command: null as null | ((command: "center" | "hit0" | "hit1") => void),
+  poseAt: -Infinity,
+  confidence: 0,
   guard: false,
   lean: 0,
   drop: 0,

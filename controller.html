@@ -192,6 +192,11 @@
       note.textContent = "Keep the screen facing you in your neutral pose.";
       button.textContent = "Recenter";
     }
+    ws.onmessage = ({ data }) => {
+      if (!enabled) return;
+      if (data === "center") calibrate();
+      if (data === "hit" && !calibrating) navigator.vibrate?.(34);
+    };
     button.onclick = async () => {
       if (enabled) {
         calibrate();

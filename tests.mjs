@@ -721,7 +721,11 @@ test("luma-cached PatchTracker locates shifted textured patches accurately", () 
   assert.deepEqual(shifted.offset, { x: -6, y: 4 });
 });
 
-import { OpenVinoClient, OpenVinoPoseMapper } from "./src/openvino-client.ts";
+import {
+  calibrationHint,
+  OpenVinoClient,
+  OpenVinoPoseMapper,
+} from "./src/openvino-client.ts";
 test("OpenVinoPoseMapper calibrates neutral pose, triggers strikes, guard, lean/duck and lost", () => {
   function pose(overrides = {}) {
     return {
@@ -853,4 +857,292 @@ test("chapter one has a gentler first exchange than the marshal", () => {
     [85, 85],
     [80, 88],
   ]);
+});
+
+test("OpenVINO setup explains incomplete poses and allows evasion with phones raised", () => {
+  const joint = (x, y, score = 0.97) => ({ x, y, score });
+  const pose = {
+    nose: joint(0.5, 0.34),
+    leftShoulder: joint(0.4, 0.52),
+    rightShoulder: joint(0.6, 0.52),
+    leftWrist: joint(0.38, 0.38),
+    rightWrist: joint(0.62, 0.38),
+  };
+  const mapper = new OpenVinoPoseMapper(true, true);
+  for (const [invalid, reason] of [
+    [{ ...pose, nose: joint(0.5, 0.34, 0.1) }, /face/i],
+    [{ ...pose, leftShoulder: joint(0.4, 0.52, 0.1) }, /both shoulders/i],
+    [{ ...pose, rightShoulder: joint(0.42, 0.52) }, /closer/i],
+  ]) {
+    assert.match(calibrationHint(invalid), reason);
+    assert.equal(mapper.calibrate(invalid), false);
+  }
+  assert.equal(mapper.calibrate(pose), true);
+  for (const [nose, action] of [
+    [joint(0.4, 0.34), "lean left"],
+    [joint(0.5, 0.44), "duck"],
+  ]) {
+    mapper.read(pose);
+    assert.equal(mapper.read(pose).action, "ready");
+    const moved = { ...pose, nose };
+    mapper.read(moved);
+    assert.equal(mapper.read(moved).action, action);
+  }
+});
+
+test("timing and combo metrics count real exchanges and reset on restart", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.next = 0.68;
+  advance(d, 34, false);
+  advance(d, 7, true);
+  assert.equal(d.perfectGuards, 1);
+  assert.ok(d.reactionMs > 530 && d.reactionMs < 620);
+  d.next = 6;
+  d.strike(1);
+  advance(d, 36, false);
+  d.strike(-1);
+  advance(d, 36, false);
+  assert.equal(d.bestChain, 2);
+  assert.equal(d.accuracy, 100);
+  d.start();
+  assert.equal(d.bestChain, 0);
+  assert.equal(d.reactionMs, null);
+});
+test("holding guard before a warning does not earn a perfect or reaction sample", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  advance(d, 123);
+  assert.equal(d.guards, 1);
+  assert.equal(d.perfectGuards, 0);
+  assert.equal(d.reactionMs, null);
+});
+test("Marshal enters his second phase once at half health in story mode", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.story = true;
+  d.enemy = 55;
+  d.next = 2;
+  d.strike(1);
+  advance(d, 18, false);
+  assert.ok(d.secondWind && d.phaseCue > 0);
+  assert.equal(d.consumeSounds().filter((s) => s === "phase").length, 1);
+});
+
+test("perfect guard extends the counter opportunity for a delayed response", () => {
+  for (const perfect of [false, true]) {
+    const d = new Duel();
+    d.phase = "fight";
+    d.next = 0.68;
+    advance(d, 34, !perfect);
+    advance(d, 7, true);
+    d.next = 5;
+    advance(d, 35, false);
+    d.strike(-1);
+    advance(d, 17, false);
+    assert.equal(d.counters, Number(perfect));
+  }
+});
+test("live forecasts do not train the guardian or inflate correct reads", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.practiceMode = true;
+  for (let i = 0; i < 6; i++) {
+    d.strike(1);
+    advance(d, 36, false);
+  }
+  const before = d.readScore;
+  const history = [...d.actionHistory];
+  for (let sample = 0; sample < 100; sample++) assert.equal(d.forecast.side, 1);
+  assert.deepEqual(d.readScore, before);
+  assert.deepEqual(d.actionHistory, history);
+  d.strike(-1);
+  assert.deepEqual(d.readScore, [before[0], before[1] + 1]);
+});
+
+import { Replay, replayTime, contact } from "./src/replay.ts";
+test("replay interpolates retained joint poses and clears on restart", () => {
+  const root = new THREE.Group();
+  const clip = new Replay(root);
+  for (let i = 0; i < 250; i++) {
+    root.position.x = i;
+    clip.record(i);
+  }
+  clip.show(0);
+  assert.equal(root.position.x, 50);
+  clip.show(238.5);
+  assert.equal(root.position.x, 238.5);
+  clip.reset();
+  clip.show(100);
+  assert.equal(root.position.x, 238.5);
+  assert.equal(replayTime(contact), 0);
+  assert.ok(replayTime(contact + 0.4) < 0.11);
+});
+
+test("rival responds to the observed hand without repeating or talking in practice", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.next = 20;
+  for (let i = 0; i < 3; i++) {
+    assert.equal(d.rival.getLine(d.time), "");
+    d.strike(-1);
+    advance(d, 36, false);
+  }
+  assert.match(d.rival.getLine(d.time), /left/);
+  advance(d, 300, false);
+  d.strike(1);
+  assert.match(d.rival.getLine(d.time), /change/i);
+  d.start();
+  assert.equal(d.rival.getLine(0), "");
+  d.practiceMode = true;
+  d.phase = "fight";
+  for (let i = 0; i < 4; i++) {
+    d.strike(1);
+    advance(d, 36, false);
+  }
+  assert.equal(d.rival.getLine(d.time), "");
+});
+
+import { frameReplay, replayStart, replayEnd } from "./src/replay.ts";
+test("cinematic framing is independent of the last camera and includes both fighters", () => {
+  const cam = new THREE.PerspectiveCamera(46, 16 / 9, 0.05, 80);
+  const arena = new THREE.Group();
+  for (const stage of [42, 21, 0]) {
+    arena.position.z = stage;
+    for (let t = replayStart; t < replayEnd; t += 0.04) {
+      for (const yaw of [0, Math.PI / 2]) {
+        arena.rotation.y = yaw;
+        frameReplay(cam, arena, stage, t, true);
+        cam.updateMatrixWorld();
+        for (const x of [-0.82, 1.1]) {
+          const face = arena
+            .localToWorld(new THREE.Vector3(x, 1.62, 0))
+            .project(cam);
+          assert.ok(
+            Math.abs(face.x) < 0.92 && Math.abs(face.y) < 0.84 && face.z < 1,
+          );
+        }
+      }
+    }
+  }
+});
+test("invalid tracking data cannot poison the following frames", () => {
+  const f = fighter(new THREE.Scene(), false);
+  const d = new Duel();
+  f.animate(1, d, 1, {
+    lean: NaN,
+    drop: Infinity,
+    free: true,
+    hands: [null, null],
+  });
+  f.animate(2, d, 1);
+  assert.ok(
+    f.head
+      .getWorldPosition(new THREE.Vector3())
+      .toArray()
+      .every(Number.isFinite),
+  );
+});
+
+test("view selection blocks combat after the entrance and does not consume the first warning", () => {
+  const d = new Duel();
+  d.start();
+  d.story = true;
+  d.askView = true;
+  advance(d, 160, false);
+  assert.equal(d.phase, "intro");
+  advance(d, 12, false);
+  assert.equal(d.phase, "view");
+  const next = d.next;
+  d.strike(-1);
+  d.dodge(1);
+  advance(d, 500, true);
+  assert.equal(d.next, next);
+  assert.equal(d.time, 0);
+  assert.equal(d.left, 0);
+  d.phase = "fight";
+  advance(d, 5, false);
+  assert.ok(d.next < next);
+  d.start();
+  d.story = true;
+  advance(d, 170, false);
+  assert.equal(d.phase, "fight");
+});
+
+test("story stages require more landed hits, with no consecutive deflections for a single-hand player", () => {
+  const run = (chapter, retries = 0) => {
+    const d = new Duel();
+    d.phase = "fight";
+    d.story = true;
+    d.chapter = chapter;
+    d.retries = retries;
+    d.next = 100;
+    let blocked = false;
+    for (let n = 0; n < 35 && d.enemy; n++) {
+      const before = d.deflections;
+      d.strike(-1);
+      advance(d, 36, false);
+      const deflected = d.deflections !== before;
+      assert.ok(!(deflected && blocked));
+      blocked = deflected;
+    }
+    assert.equal(d.enemy, 0);
+    return d.hits;
+  };
+  assert.deepEqual(
+    [0, 1, 2].map((i) => run(i)),
+    [8, 10, 13],
+  );
+  assert.equal(run(2, 1), 13);
+  assert.equal(run(2, 2), 10);
+});
+test("counterattacks still reward timing and repeated losses soften later rounds", () => {
+  for (const chapter of [0, 1, 2]) {
+    const d = new Duel();
+    d.story = true;
+    d.chapter = chapter;
+    d.phase = "fight";
+    d.next = 0.01;
+    advance(d, 1, true);
+    d.strike(1);
+    advance(d, 18, false);
+    assert.equal(100 - d.enemy, [20, 16, 14][chapter]);
+    d.retries = 2;
+    d.next = 0.01;
+    advance(d, 1, false);
+    assert.equal(100 - d.hp, [8, 10, 13][chapter]);
+    d.start();
+    assert.equal(d.retries, 0);
+  }
+});
+
+import { Mind, Challenge, Simulation } from "./src/lab-model.ts";
+test("lab inputs teach the live predictor without modifying saved memory", () => {
+  const m = new Mind();
+  const copy = JSON.stringify(m.memory);
+  for (let n = 0; n < 8; n++) m.add("L");
+  assert.equal(m.forecast.side, -1);
+  assert.equal(m.transitions.L.left, 7);
+  m.add("R");
+  assert.equal(m.lastCorrect, false);
+  assert.equal(JSON.stringify(m.memory), copy);
+});
+test("challenge locks the guess before input, filters repeats and ends at 20 seconds", () => {
+  const c = new Challenge();
+  c.start(150);
+  const hand = c.locked === 1 ? "R" : "L";
+  assert.equal(c.hit(hand, 151), true);
+  assert.equal(c.mind.correct, 1);
+  assert.equal(c.hit(hand, 200), false);
+  assert.equal(c.hit(hand, 20150), false);
+  assert.equal(c.state, "done");
+});
+test("adaptive simulation learns, blocks and restarts without a battle save", () => {
+  const sim = new Simulation();
+  for (let t = 0; t < 60000; t += 50) sim.step(t);
+  assert.ok(sim.done);
+  assert.ok(sim.minds[1].correct > 0);
+  sim.reset();
+  assert.deepEqual(sim.hp, [100, 100]);
+  assert.equal(sim.turn, 0);
 });
