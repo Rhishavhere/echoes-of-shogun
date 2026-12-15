@@ -12,7 +12,9 @@ The Windows x64 edition is a single executable. It includes the game, Python, In
 
 1. Open **Echoes of the Shogun.exe**. If you received `Echoes-Windows-x64.zip`, extract it first. GitHub’s **Download ZIP** contains the source code. To create the executable from a clone, follow [Build from source](#build-from-source).
 2. Allow about 700 MB of free space for the first launch. The game unpacks its files under `%LOCALAPPDATA%\Echoes of the Shogun` and restores missing files on subsequent launches.
-3. Choose **Begin story** for the campaign, **Quick duel** for an immediate fight, or **Character · Motion setup** to pair phones and practice before starting the story.
+3. Choose **Begin story**, then pick **Keyboard / Mouse** to enter the first chapter or **BodyCam / Phone Controllers** to set up motion. You can click a card, press 1 or 2, or use the arrow keys and Enter. **Quick duel** starts a fight immediately.
+
+![Two control cards showing the Wanderer in a sunset stance and a moonlit strike](screenshots/story-controls.jpg)
 
 ## The road to the shrine
 
@@ -43,7 +45,7 @@ Duels open in third person with a first-person inset. In the pause menu you can 
 
 ## Motion setup
 
-Open **Character · Motion setup**. You can practice with one phone, use two for independent hands, or add a webcam for evasions. The phones and camera work together during the same fight.
+Choose **Begin story → BodyCam / Phone Controllers** or open **Character · Motion setup** for practice. You can use one phone, use two for independent hands, or add a webcam for evasions. The phones and camera work together during the same fight.
 
 ### Pair one or two phones
 
@@ -65,13 +67,13 @@ If your network isolates devices or your phone restricts certificate installatio
 
 ### Add camera evasion
 
-Select **Add camera evasion**, position your face and shoulders in view, then press **Calibrate**. Hold still during the countdown. Lean or dip, return to center, and check the preview before choosing **Begin story**.
+Select **Add camera evasion**. Use the live preview to center your face and both shoulders. If you see the wrong camera, change **Camera input**. When OpenVINO detects all three points, press **Calibrate** and hold still during the countdown. Lean or dip, then return to center before choosing **Begin story**.
 
 Camera tracking handles evasion. Your phones remain available for striking and guarding. If you prefer, combine the camera with keyboard attacks.
 
 ## Intel OpenVINO
 
-The Windows build runs **MoveNet SinglePose Lightning** locally through OpenVINO. The [pose worker](vision/openvino_worker.py) uses OpenCV to capture frames and sends landmarks to the game over a loopback connection. The [motion mapper](src/openvino-client.ts) measures head movement relative to your calibrated shoulder span, so the same gesture can work at different distances from the camera.
+The Windows build runs **MoveNet SinglePose Lightning** locally through OpenVINO. Classic and OpenVINO share one webcam stream. The game sends a reduced 192 × 120 frame to the [pose worker](vision/openvino_worker.py) over a loopback connection and draws the returned landmarks over the live preview. The [motion mapper](src/openvino-client.ts) measures head movement relative to your calibrated shoulder span, so the same gesture can work at different distances from the camera.
 
 The game starts with CPU inference. You can select a supported Intel GPU in the camera panel. If the worker is unavailable or stops sending poses, the game switches to **Classic camera**. Camera frames stay on the PC.
 

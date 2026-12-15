@@ -45,6 +45,7 @@ export interface OpenVinoPosePacket {
 export type OpenVinoServerMessage =
   | {
       type: "ready";
+      input?: "rgba-192x120" | "camera";
       requestedMode: OpenVinoDeviceMode;
       activeDevice: string;
       fullDeviceName: string;
@@ -67,6 +68,28 @@ const MIN_WRIST_SCORE = 0.25;
 const MIN_OVERALL_CONFIDENCE = 0.25;
 const MIN_SHOULDER_SPAN = 0.08;
 
+export function calibrationHint({
+  nose,
+  leftShoulder,
+  rightShoulder,
+}: PoseLandmarks) {
+  if (nose.score < MIN_CALIBRATION_SCORE)
+    return "Face the camera and bring your face into the light";
+  if (
+    leftShoulder.score < MIN_CALIBRATION_SCORE ||
+    rightShoulder.score < MIN_CALIBRATION_SCORE
+  )
+    return "Step back until both shoulders are in view";
+  if (
+    Math.hypot(
+      rightShoulder.x - leftShoulder.x,
+      rightShoulder.y - leftShoulder.y,
+    ) < MIN_SHOULDER_SPAN
+  )
+    return "Move closer and face forward";
+  return "";
+}
+
 const BODY_DEADZONE = 0.22;
 const BODY_LEAN_THRESHOLD = 0.36;
 const BODY_DUCK_THRESHOLD = 0.3;
@@ -87,6 +110,7 @@ function clamp(value: number, min: number, max: number) {
 
 export class OpenVinoPoseMapper {
   private body: boolean;
+  private readonly evasionOnly: boolean;
   private calibrated = false;
   private neutralNoseX = 0.5;
   private neutralNoseY = 0.35;
@@ -103,7 +127,8 @@ export class OpenVinoPoseMapper {
   private strikeCandidate: "left" | "right" | "" = "";
   private lostFrames = 0;
 
-  constructor(body = true) {
+  constructor(body = true, evasionOnly = false) {
+    this.evasionOnly = evasionOnly;
     this.body = body;
   }
 
@@ -135,19 +160,12 @@ export class OpenVinoPoseMapper {
   }
 
   calibrate(landmarks: PoseLandmarks): boolean {
+    if (calibrationHint(landmarks)) return false;
     const { nose, leftShoulder, rightShoulder } = landmarks;
-    if (
-      nose.score < MIN_CALIBRATION_SCORE ||
-      leftShoulder.score < MIN_CALIBRATION_SCORE ||
-      rightShoulder.score < MIN_CALIBRATION_SCORE
-    ) {
-      return false;
-    }
     const span = Math.hypot(
       rightShoulder.x - leftShoulder.x,
       rightShoulder.y - leftShoulder.y,
     );
-    if (span < MIN_SHOULDER_SPAN) return false;
 
     this.neutralNoseX = nose.x;
     this.neutralNoseY = nose.y;
@@ -302,6 +320,18 @@ export class OpenVinoPoseMapper {
       this.centerFrames = Math.min(BODY_CENTER_FRAMES, this.centerFrames + 1);
     }
     const centerReady = !this.body || this.centerFrames >= BODY_CENTER_FRAMES;
+    // Phone guards leave the wrists raised. Only the head must recenter.
+    if (this.evasionOnly) {
+      this.armed = centerReady;
+      return {
+        action: centerReady ? "ready" : "wait",
+        offset,
+        status: "ok",
+        confidence,
+        zones,
+        reason: centerReady ? "openvino-neutral-ready" : "recenter-stabilizing",
+      };
+    }
 
     // Two-hand guard with hold hysteresis.
     const guardThreshold = this.guarding
@@ -438,6 +468,8 @@ export interface OpenVinoClientCallbacks {
 }
 
 export class OpenVinoClient {
+  private acceptsFrames = false;
+  private pendingFrame = false;
   private url: string;
   private initialDevice: OpenVinoDeviceMode;
   private callbacks: OpenVinoClientCallbacks;
@@ -498,9 +530,13 @@ export class OpenVinoClient {
         } catch {
           return;
         }
-        if (msg.type === "ready") this.callbacks.onReady?.(msg);
-        else if (msg.type === "pose") this.callbacks.onPose?.(msg);
-        else if (msg.type === "device_changed")
+        if (msg.type === "ready") {
+          this.acceptsFrames = msg.input === "rgba-192x120";
+          this.callbacks.onReady?.(msg);
+        } else if (msg.type === "pose") {
+          this.pendingFrame = false;
+          this.callbacks.onPose?.(msg);
+        } else if (msg.type === "device_changed")
           this.callbacks.onDeviceChanged?.(msg);
         else if (msg.type === "error") this.callbacks.onError?.(msg.message);
       };
@@ -526,6 +562,22 @@ export class OpenVinoClient {
         "WebSocket unavailable for OpenVINO worker",
       );
     }
+  }
+
+  // Skip camera frames while inference is busy, so the game never queues old poses.
+  canSendFrame() {
+    return (
+      this.acceptsFrames &&
+      !this.pendingFrame &&
+      this.ws?.readyState === WebSocket.OPEN
+    );
+  }
+
+  sendFrame(frame: ImageData) {
+    if (!this.canSendFrame() || frame.width !== 192 || frame.height !== 120)
+      return;
+    this.ws!.send(frame.data);
+    this.pendingFrame = true;
   }
 
   setDevice(device: OpenVinoDeviceMode) {

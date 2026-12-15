@@ -721,7 +721,11 @@ test("luma-cached PatchTracker locates shifted textured patches accurately", () 
   assert.deepEqual(shifted.offset, { x: -6, y: 4 });
 });
 
-import { OpenVinoClient, OpenVinoPoseMapper } from "./src/openvino-client.ts";
+import {
+  calibrationHint,
+  OpenVinoClient,
+  OpenVinoPoseMapper,
+} from "./src/openvino-client.ts";
 test("OpenVinoPoseMapper calibrates neutral pose, triggers strikes, guard, lean/duck and lost", () => {
   function pose(overrides = {}) {
     return {
@@ -853,4 +857,35 @@ test("chapter one has a gentler first exchange than the marshal", () => {
     [85, 85],
     [80, 88],
   ]);
+});
+
+test("OpenVINO setup explains incomplete poses and allows evasion with phones raised", () => {
+  const joint = (x, y, score = 0.97) => ({ x, y, score });
+  const pose = {
+    nose: joint(0.5, 0.34),
+    leftShoulder: joint(0.4, 0.52),
+    rightShoulder: joint(0.6, 0.52),
+    leftWrist: joint(0.38, 0.38),
+    rightWrist: joint(0.62, 0.38),
+  };
+  const mapper = new OpenVinoPoseMapper(true, true);
+  for (const [invalid, reason] of [
+    [{ ...pose, nose: joint(0.5, 0.34, 0.1) }, /face/i],
+    [{ ...pose, leftShoulder: joint(0.4, 0.52, 0.1) }, /both shoulders/i],
+    [{ ...pose, rightShoulder: joint(0.42, 0.52) }, /closer/i],
+  ]) {
+    assert.match(calibrationHint(invalid), reason);
+    assert.equal(mapper.calibrate(invalid), false);
+  }
+  assert.equal(mapper.calibrate(pose), true);
+  for (const [nose, action] of [
+    [joint(0.4, 0.34), "lean left"],
+    [joint(0.5, 0.44), "duck"],
+  ]) {
+    mapper.read(pose);
+    assert.equal(mapper.read(pose).action, "ready");
+    const moved = { ...pose, nose };
+    mapper.read(moved);
+    assert.equal(mapper.read(moved).action, action);
+  }
 });

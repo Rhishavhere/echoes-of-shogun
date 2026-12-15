@@ -251,6 +251,63 @@ def run_benchmark(initial_mode: str) -> int:
     return 0
 
 
+FRAME_WIDTH = 192
+FRAME_HEIGHT = 120
+FRAME_BYTES = FRAME_WIDTH * FRAME_HEIGHT * 4
+
+
+class PoseStream:
+    """Keep timing and results separate for each video source."""
+
+    def __init__(self, engine: PoseEngine) -> None:
+        self.engine = engine
+        self._infer_history: deque[float] = deque(maxlen=60)
+        self._frame_times: deque[float] = deque(maxlen=30)
+
+    def process(self, frame: np.ndarray) -> str:
+        now = time.perf_counter()
+        self._frame_times.append(now)
+        tensor = self.engine.prepare_input(frame)
+        output, elapsed_ms, mode, active_dev, precision = (
+            self.engine.infer_tensor(tensor)
+        )
+        self._infer_history.append(elapsed_ms)
+        landmarks, confidence = self.engine.extract_landmarks(output)
+
+        capture_fps = 0.0
+        if len(self._frame_times) >= 2:
+            span = self._frame_times[-1] - self._frame_times[0]
+            if span > 0:
+                capture_fps = (len(self._frame_times) - 1) / span
+
+        arr = np.array(self._infer_history, dtype=np.float64)
+        return json.dumps(
+            {
+                "type": "pose",
+                "timestamp": int(time.time() * 1000),
+                "landmarks": landmarks,
+                "confidence": confidence,
+                "telemetry": {
+                    "requestedMode": mode,
+                    "activeDevice": active_dev,
+                    "fullDeviceName": self.engine.active_full_name(),
+                    "inferenceMs": round(elapsed_ms, 2),
+                    "meanInferenceMs": round(float(np.mean(arr)), 2),
+                    "p95InferenceMs": round(float(np.percentile(arr, 95)), 2),
+                    "captureFps": round(capture_fps, 1),
+                    "precision": precision,
+                    "openvinoVersion": ov.__version__,
+                    "availableIntelDevices": self.engine.devices.available_modes,
+                },
+            }
+        )
+
+
+    def process_rgba(self, pixels: bytes) -> str:
+        rgba = np.frombuffer(pixels, dtype=np.uint8).reshape(FRAME_HEIGHT, FRAME_WIDTH, 4)
+        return self.process(cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR))
+
+
 class WorkerServer:
     def __init__(self, camera_index: int, initial_mode: str) -> None:
         self.engine = PoseEngine(initial_mode=initial_mode)
@@ -260,8 +317,7 @@ class WorkerServer:
         self._latest_packet: str | None = None
         self._packet_event: asyncio.Event | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
-        self._infer_history: deque[float] = deque(maxlen=60)
-        self._frame_times: deque[float] = deque(maxlen=30)
+        self.capture_stream = PoseStream(self.engine)
 
     def _capture_loop(self) -> None:
         while not self._stop.wait(0.05):
@@ -274,7 +330,7 @@ class WorkerServer:
                 self._stop.wait(0.5)
 
     def _capture_session(self) -> None:
-        self._frame_times.clear()
+        self.capture_stream = PoseStream(self.engine)
         cap = open_camera(self.camera_index)
         if not cap.isOpened():
             err = json.dumps(
@@ -295,43 +351,7 @@ class WorkerServer:
                 ok, frame = cap.read()
                 if not ok or frame is None:
                     raise RuntimeError("Camera stream interrupted")
-                now = time.perf_counter()
-                self._frame_times.append(now)
-                tensor = self.engine.prepare_input(frame)
-                output, elapsed_ms, mode, active_dev, precision = (
-                    self.engine.infer_tensor(tensor)
-                )
-                self._infer_history.append(elapsed_ms)
-                landmarks, confidence = self.engine.extract_landmarks(output)
-
-                capture_fps = 0.0
-                if len(self._frame_times) >= 2:
-                    span = self._frame_times[-1] - self._frame_times[0]
-                    if span > 0:
-                        capture_fps = (len(self._frame_times) - 1) / span
-
-                arr = np.array(self._infer_history, dtype=np.float64)
-                packet = json.dumps(
-                    {
-                        "type": "pose",
-                        "timestamp": int(time.time() * 1000),
-                        "landmarks": landmarks,
-                        "confidence": confidence,
-                        "telemetry": {
-                            "requestedMode": mode,
-                            "activeDevice": active_dev,
-                            "fullDeviceName": self.engine.active_full_name(),
-                            "inferenceMs": round(elapsed_ms, 2),
-                            "meanInferenceMs": round(float(np.mean(arr)), 2),
-                            "p95InferenceMs": round(float(np.percentile(arr, 95)), 2),
-                            "captureFps": round(capture_fps, 1),
-                            "precision": precision,
-                            "openvinoVersion": ov.__version__,
-                            "availableIntelDevices": self.engine.devices.available_modes,
-                        },
-                    }
-                )
-                self._publish(packet)
+                self._publish(self.capture_stream.process(frame))
         finally:
             cap.release()
 
@@ -341,10 +361,15 @@ class WorkerServer:
             self._loop.call_soon_threadsafe(self._packet_event.set)
 
     async def handler(self, ws: ServerConnection) -> None:
+        # The desktop game owns its preview. Keep the original camera endpoint
+        # for clients that request landmarks without supplying video.
+        supplied = ws.request is not None and ws.request.path == "/frames"
+        stream = PoseStream(self.engine) if supplied else None
         await ws.send(
             json.dumps(
                 {
                     "type": "ready",
+                    "input": "rgba-192x120" if supplied else "camera",
                     "requestedMode": self.engine.requested_mode,
                     "activeDevice": self.engine.active_device,
                     "fullDeviceName": self.engine.active_full_name(),
@@ -353,17 +378,31 @@ class WorkerServer:
                 }
             )
         )
-        self.clients.add(ws)
+        if not supplied:
+            self.clients.add(ws)
         try:
             async for raw in ws:
+                if isinstance(raw, bytes):
+                    if stream is None or len(raw) != FRAME_BYTES:
+                        await ws.close(1003, "Unexpected video frame")
+                        return
+                    try:
+                        result = await asyncio.to_thread(stream.process_rgba, raw)
+                    except Exception as exc:
+                        await ws.send(json.dumps({"type": "error", "message": str(exc)}))
+                        return
+                    await ws.send(result)
+                    continue
                 try:
                     msg = json.loads(raw)
                 except json.JSONDecodeError:
                     continue
+                if not isinstance(msg, dict):
+                    continue
                 if msg.get("type") == "set_device":
                     req = str(msg.get("device", "INTEL_GPU"))
                     mode, dev = self.engine.set_mode(req)
-                    self._infer_history.clear()
+                    (stream or self.capture_stream)._infer_history.clear()
                     await ws.send(
                         json.dumps(
                             {
@@ -427,7 +466,7 @@ class WorkerServer:
                 signal.signal(sig, lambda *_: self._loop and self._loop.call_soon_threadsafe(stop_handler))
 
         origins = ["http://127.0.0.1:4283"] if port == 4284 else [re.compile(r"http://(?:127\.0\.0\.1|localhost):[0-9]+"), None]
-        async with serve(self.handler, host, port, origins=origins, max_size=2048):
+        async with serve(self.handler, host, port, origins=origins, max_size=FRAME_BYTES, max_queue=2, compression=None):
             broadcaster = asyncio.create_task(self.broadcast_loop())
             try:
                 await stop_future

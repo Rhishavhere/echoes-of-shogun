@@ -190,15 +190,17 @@ export class CameraMotion {
   private neutralLuma: Float32Array;
   private frameLuma: Float32Array = new Float32Array(width * height);
   private body: boolean;
+  private readonly evasionOnly: boolean;
   private armed = false;
   private center = 0;
   private candidate: Movement = "wait";
   private frames = 0;
 
-  constructor(neutral: Uint8ClampedArray, body = true) {
+  constructor(neutral: Uint8ClampedArray, body = true, evasionOnly = false) {
     this.neutral = new Uint8ClampedArray(neutral);
     this.neutralLuma = computeLuminance(this.neutral);
     this.patch = new PatchTracker(this.neutral, this.neutralLuma);
+    this.evasionOnly = evasionOnly;
     this.body = body;
   }
 
@@ -316,6 +318,17 @@ export class CameraMotion {
     this.frames = 0;
     this.candidate = "wait";
     if (this.body) this.center = Math.min(BODY_CENTER_FRAMES, this.center + 1);
+    if (this.evasionOnly) {
+      this.armed = this.center >= BODY_CENTER_FRAMES;
+      return {
+        action: this.armed ? "ready" : "wait",
+        offset,
+        status: "ok",
+        confidence: match.confidence,
+        zones: [left, right],
+        reason: this.armed ? "neutral-ready" : "recenter-stabilizing",
+      };
+    }
     const action = this.zones.read(left, right);
     if (this.body && action === "ready" && this.center >= BODY_CENTER_FRAMES)
       this.armed = true;
