@@ -519,6 +519,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       d.enemyReadReason,
       d.memoryPersistent,
       d.phaseCue > 0,
+      d.rival.getLine(d.time),
       d.fade > 0 ? d.notice : "",
       d.next < 0.67,
       d.guard,
@@ -940,6 +941,12 @@ function App() {
               <small>Reads your {d.enemyReadReason}</small>
             )}
           </div>
+          {phase === "fight" && d.phaseCue <= 0 && d.rival.getLine(d.time) && (
+            <div className="retort" key={d.rival.text}>
+              <small>{road.active ? road.chapter.foe : "Guardian"}</small>“
+              {d.rival.text}”
+            </div>
+          )}
           <div className="keys fight-hints">
             {motion.free ? (
               <>

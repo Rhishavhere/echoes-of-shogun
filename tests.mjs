@@ -978,3 +978,27 @@ test("replay interpolates retained joint poses and clears on restart", () => {
   assert.equal(replayTime(contact), 0);
   assert.ok(replayTime(contact + 0.4) < 0.11);
 });
+
+test("rival responds to the observed hand without repeating or talking in practice", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.next = 20;
+  for (let i = 0; i < 3; i++) {
+    assert.equal(d.rival.getLine(d.time), "");
+    d.strike(-1);
+    advance(d, 36, false);
+  }
+  assert.match(d.rival.getLine(d.time), /left/);
+  advance(d, 300, false);
+  d.strike(1);
+  assert.match(d.rival.getLine(d.time), /change/i);
+  d.start();
+  assert.equal(d.rival.getLine(0), "");
+  d.practiceMode = true;
+  d.phase = "fight";
+  for (let i = 0; i < 4; i++) {
+    d.strike(1);
+    advance(d, 36, false);
+  }
+  assert.equal(d.rival.getLine(d.time), "");
+});

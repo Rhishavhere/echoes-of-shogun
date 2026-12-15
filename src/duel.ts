@@ -1,3 +1,4 @@
+import { Rival } from "./rival.ts";
 import {
   commitBattleToMemory,
   createEmptyMemory,
@@ -60,6 +61,7 @@ export class Duel {
   story = false;
   secondWind = false;
   phaseCue = 0;
+  readonly rival = new Rival();
   get accuracy() {
     return this.left + this.right
       ? Math.round((this.hits * 100) / (this.left + this.right))
@@ -268,6 +270,14 @@ export class Duel {
             ? "guard"
             : "evade";
     this.actions[key]++;
+    if (!this.practiceMode)
+      this.rival.observe(
+        action,
+        this.chapter,
+        this.time,
+        this.prediction.confidence >= LEARNING_TUNING.predictionConfidence &&
+          this.prediction.side === (action === "L" ? -1 : 1),
+      );
   }
 
   private recordOutcome(outcome: CombatOutcome) {
@@ -436,7 +446,10 @@ export class Duel {
       } else {
         const counter =
           this.beat > 0 && this.time - this.defended < this.counterWindow;
-        if (counter) this.counters++;
+        if (counter) {
+          this.counters++;
+          this.rival.counter(this.chapter, this.time);
+        }
         this.chain =
           this.time - this.lastHit < 1.45 && this.lastHand !== this.side
             ? this.chain + 1
