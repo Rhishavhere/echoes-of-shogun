@@ -162,7 +162,9 @@
       orientation = [Number.isFinite(e.alpha) ? e.alpha : 0, e.beta, e.gamma];
       orientAt = performance.now();
     });
-    let gravitySign = 0;
+    let gravitySign = 0,
+      gravitySamples = 0,
+      gravityAccum = 0;
     window.addEventListener("devicemotion", (e) => {
       if (!enabled) return;
       const eventAt = performance.now();
@@ -203,10 +205,12 @@
           Math.cos(b) * Math.cos(g),
         ];
         const raw = [full.x, full.y, full.z];
-        if (!gravitySign)
-          gravitySign = Math.sign(
-            raw.reduce((sum, n, i) => sum + n * vertical[i], 0),
-          );
+        if (gravitySamples < 8 && (!hasRotationRate || angularRate < 15)) {
+          gravityAccum += raw.reduce((sum, n, i) => sum + n * vertical[i], 0);
+          gravitySamples++;
+          if (Math.abs(gravityAccum) > 1e-3)
+            gravitySign = Math.sign(gravityAccum);
+        }
         if (gravitySign)
           xyz = raw.map((v, i) => v - vertical[i] * gravitySign * 9.81);
         if (diagnostics) diagnostics.gravityFallbacks++;
@@ -343,8 +347,18 @@
         );
       }
     }, SEND_INTERVAL_MS);
+    let hideTimer = null;
     document.onvisibilitychange = () => {
-      if (document.hidden) ws.close();
+      if (document.hidden) {
+        if (!hideTimer)
+          hideTimer = setTimeout(() => {
+            hideTimer = null;
+            if (document.hidden) ws.close();
+          }, 2000);
+      } else if (hideTimer) {
+        clearTimeout(hideTimer);
+        hideTimer = null;
+      }
     };
   </script>
 </html>

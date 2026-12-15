@@ -17,8 +17,7 @@ export function clearMotion() {
 }
 export const practice = new Duel();
 practice.phase = "fight";
+practice.practiceMode = true;
 export function advancePractice(dt: number, guard: boolean) {
-  practice.attack -= dt;
-  practice.evade -= dt;
-  practice.guard = guard && practice.attack <= 0 && practice.evade <= 0;
+  practice.tick(dt, guard);
 }

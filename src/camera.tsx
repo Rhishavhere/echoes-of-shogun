@@ -11,6 +11,7 @@ const CAMERA_RECENTER_COUNTDOWN_SECONDS = 3;
 
 type CameraDiagnostic = {
   frameIntervalMs: number;
+  trackingMs: number;
   status: TrackingStatus;
   confidence: number;
   leftZone: number;
@@ -79,6 +80,11 @@ export function Camera({
   const videoFaulted = useRef(false);
   const lastDiagnostic = useRef({ at: 0, key: "" });
   const lastOverlay = useRef(0);
+  const readyRef = useRef(false);
+  const trackingStatusRef = useRef<TrackingStatus>("uncalibrated");
+  const calibrateRef = useRef<(frame?: Uint8ClampedArray | null) => void>(
+    () => {},
+  );
   const [count, countDown] = useState(0);
   const [body, track] = useState(false);
   const [ready, setReady] = useState(false);
@@ -101,7 +107,9 @@ export function Camera({
     countDown(0);
     clearMotion();
     setCalibrated(false);
+    trackingStatusRef.current = "uncalibrated";
     setTrackingStatus("uncalibrated");
+    readyRef.current = false;
     setReady(false);
     status(message);
   }
@@ -113,14 +121,16 @@ export function Camera({
     countDown(0);
     clearMotion();
     setCalibrated(true);
+    trackingStatusRef.current = "uncalibrated";
     setTrackingStatus("uncalibrated");
     status("Calibrated · hold still");
   }
+  calibrateRef.current = calibrate;
 
   useEffect(() => {
     if (!count) return;
     const timer = setTimeout(() => {
-      if (count === 1) calibrate();
+      if (count === 1) calibrateRef.current();
       else countDown(count - 1);
     }, 1000);
     return () => clearTimeout(timer);
@@ -295,7 +305,10 @@ export function Camera({
       drawCover(context, currentVideo);
       const pixels = context.getImageData(0, 0, width, height).data;
       latest.current = pixels;
-      setReady(true);
+      if (!readyRef.current) {
+        readyRef.current = true;
+        setReady(true);
+      }
 
       if (game.phase !== phase) {
         phase = game.phase;
@@ -303,13 +316,21 @@ export function Camera({
         clearMotion();
       }
       if (!calibration.current) {
-        setTrackingStatus("uncalibrated");
+        if (trackingStatusRef.current !== "uncalibrated") {
+          trackingStatusRef.current = "uncalibrated";
+          setTrackingStatus("uncalibrated");
+        }
         if (!videoFaulted.current) status("Align");
         return;
       }
 
+      const trackStarted = showDiagnostics ? performance.now() : 0;
       const reading = calibration.current.read(pixels);
-      setTrackingStatus(reading.status);
+      const trackingMs = showDiagnostics ? performance.now() - trackStarted : 0;
+      if (trackingStatusRef.current !== reading.status) {
+        trackingStatusRef.current = reading.status;
+        setTrackingStatus(reading.status);
+      }
       const head = guide.current?.children[0] as HTMLElement | undefined;
       if (head)
         head.style.transform =
@@ -322,6 +343,7 @@ export function Camera({
       if (showDiagnostics) {
         const details: CameraDiagnostic = {
           frameIntervalMs: Number(frameIntervalMs.toFixed(1)),
+          trackingMs: Number(trackingMs.toFixed(2)),
           status: reading.status,
           confidence: Number(reading.confidence.toFixed(2)),
           leftZone: Number(reading.zones[0].toFixed(3)),
@@ -416,8 +438,8 @@ export function Camera({
         </div>
         {showDiagnostics && diagnostic && (
           <pre className="camera-debug" aria-live="polite">
-            {diagnostic.frameIntervalMs} ms · {diagnostic.status} · conf{" "}
-            {diagnostic.confidence}
+            {diagnostic.frameIntervalMs} ms · track {diagnostic.trackingMs} ms ·{" "}
+            {diagnostic.status} · conf {diagnostic.confidence}
             {"\n"}zones {diagnostic.leftZone} / {diagnostic.rightZone}
             {"\n"}
             {diagnostic.action} · {diagnostic.reason}

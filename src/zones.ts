@@ -15,19 +15,34 @@ function luminance(frame: Uint8ClampedArray, index: number) {
   );
 }
 
+const luminanceDeltaHistogram = new Uint16Array(511);
+
+export function computeLuminance(
+  frame: Uint8ClampedArray,
+  out: Float32Array = new Float32Array(width * height),
+): Float32Array {
+  const pixels = width * height;
+  for (let p = 0, i = 0; p < pixels; p++, i += 4)
+    out[p] = luminance(frame, i);
+  return out;
+}
+
 export function difference(
   frame: Uint8ClampedArray,
   neutral: Uint8ClampedArray,
+  frameLuma?: Float32Array,
+  neutralLuma?: Float32Array,
 ) {
   let frameMean = 0,
     neutralMean = 0,
     frameSquared = 0,
     neutralSquared = 0;
-  const luminanceDeltaHistogram = new Uint16Array(511);
+  luminanceDeltaHistogram.fill(0);
   const pixels = width * height;
-  for (let i = 0; i < pixels * 4; i += 4) {
-    const current = luminance(frame, i),
-      reference = luminance(neutral, i);
+  for (let p = 0; p < pixels; p++) {
+    const i = p * 4;
+    const current = frameLuma ? frameLuma[p] : luminance(frame, i),
+      reference = neutralLuma ? neutralLuma[p] : luminance(neutral, i);
     frameMean += current;
     neutralMean += reference;
     frameSquared += current * current;
@@ -55,18 +70,25 @@ export function difference(
   const exposureScale = affineNormalization
     ? Math.max(0.65, Math.min(1.55, Math.sqrt(neutralVariance / frameVariance)))
     : 1;
-  const counts = [0, 0];
+  let leftCount = 0,
+    rightCount = 0;
   for (let y = 12; y < 42; y++)
     for (let x = 0; x < width; x++) {
       if (x >= 28 && x < 68) continue;
-      const i = 4 * (y * width + x);
+      const p = y * width + x;
+      const i = p * 4;
+      const curLuma = frameLuma ? frameLuma[p] : luminance(frame, i);
+      const refLuma = neutralLuma ? neutralLuma[p] : luminance(neutral, i);
       const current = affineNormalization
-          ? (luminance(frame, i) - frameMean) * exposureScale + neutralMean
-          : luminance(frame, i) - exposureOffset,
-        delta = Math.abs(current - luminance(neutral, i));
-      if (delta > PIXEL_LUMA_THRESHOLD) counts[x < 28 ? 0 : 1]++;
+          ? (curLuma - frameMean) * exposureScale + neutralMean
+          : curLuma - exposureOffset,
+        delta = Math.abs(current - refLuma);
+      if (delta > PIXEL_LUMA_THRESHOLD) {
+        if (x < 28) leftCount++;
+        else rightCount++;
+      }
     }
-  return counts.map((n) => n / 840);
+  return [leftCount / 840, rightCount / 840];
 }
 
 export class Zones {

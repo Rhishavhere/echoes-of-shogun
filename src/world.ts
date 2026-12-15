@@ -216,6 +216,7 @@ export function world(scene: T.Scene) {
   gate(0.32, 0.2, -13, 0.91);
   gate(0.32, 0.2, -18, 0.9);
   const lampMat = new T.MeshBasicMaterial({ color: 0xffda80 });
+  const lanternRoof = new T.CylinderGeometry(0.13, 0.52, 0.23, 4);
   function lantern(x: number, y: number, z: number) {
     put(box, dark, x, y + 0.52, z, 0.14, 1.04, 0.14);
     put(box, "#43414a", x, y + 0.15, z, 0.45, 0.3, 0.45);
@@ -234,7 +235,7 @@ export function world(scene: T.Scene) {
         );
     }
     put(
-      new T.CylinderGeometry(0.13, 0.52, 0.23, 4),
+      lanternRoof,
       roof,
       x,
       y + 1.66,
@@ -460,8 +461,7 @@ export function world(scene: T.Scene) {
     put(rock, "#143447", x, 5 + r() * 3, z, 2, 1.2, 2);
     put(rock, "#223448", x, 0, z, 1.2, r(), 1.2);
   }
-  const mat = new T.MeshStandardMaterial({
-    roughness: 0.67,
+  const mat = new T.MeshLambertMaterial({
     flatShading: true,
   });
   for (const [g, items] of batches) {
@@ -479,7 +479,12 @@ export function world(scene: T.Scene) {
   });
   scene.add(drift);
   return (t: number) => {
-    seeds.forEach(([x, y, z, v], i) => {
+    for (let i = 0; i < seeds.length; i++) {
+      const seedRow = seeds[i];
+      const x = seedRow[0],
+        y = seedRow[1],
+        z = seedRow[2],
+        v = seedRow[3];
       dummy.position.set(
         x + Math.sin(t * v + y),
         8 - ((y + t * v * 0.49) % 8),
@@ -490,7 +495,7 @@ export function world(scene: T.Scene) {
       dummy.scale.y *= 0.3;
       dummy.updateMatrix();
       drift.setMatrixAt(i, dummy.matrix);
-    });
+    }
     drift.instanceMatrix.needsUpdate = true;
   };
 }

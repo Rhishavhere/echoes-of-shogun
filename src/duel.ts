@@ -70,7 +70,9 @@ export class Duel {
   notice = "";
   fade = 0;
   impact = 0;
+  practiceMode = false;
   sound = "";
+  private soundQueue: string[] = [];
   memory: GuardianMemory = loadMemory();
   memoryPersistent = memoryStorageAvailable();
   actionHistory: PlayerAction[] = [];
@@ -89,11 +91,10 @@ export class Duel {
   private dodgeRight = 0;
   private dodgeCenter = 0;
   private battleRecorded = false;
-  private pendingStrike: {
-    side: Side;
-    requestedAt: number;
-    expiresAt: number;
-  } | null = null;
+  private pendingAction:
+    | { kind: "strike"; side: Side; requestedAt: number; expiresAt: number }
+    | { kind: "dodge"; side: Side | 0; requestedAt: number; expiresAt: number }
+    | null = null;
   get bias(): Side | 0 {
     const sum = this.pattern.reduce<number>((a, b) => a + b, 0);
     if (Math.abs(sum) < 3) return 0;
@@ -151,12 +152,24 @@ export class Duel {
     const persistenceAvailable = shouldDecay
       ? saveMemory(retainedMemory)
       : this.memoryPersistent;
+    const keepPractice = this.practiceMode;
     Object.assign(this, new Duel(), {
       memory: retainedMemory,
       memoryPersistent: persistenceAvailable,
+      practiceMode: keepPractice,
     });
     this.phase = "intro";
     this.updateAttackPlan(0);
+  }
+  consumeSounds(): string[] {
+    if (!this.soundQueue.length && !this.sound) return [];
+    const list = this.soundQueue.length ? this.soundQueue.splice(0) : [this.sound];
+    this.sound = "";
+    return list;
+  }
+  private pushSound(name: string) {
+    this.sound = name;
+    this.soundQueue.push(name);
   }
   private recordBattle(playerWon: boolean | undefined) {
     if (this.battleRecorded) return;
@@ -215,12 +228,13 @@ export class Duel {
   }
   strike(side: Side) {
     if (this.phase !== "fight") return;
-    if (this.canStrike()) {
-      this.pendingStrike = null;
+    if (this.canAct()) {
+      this.pendingAction = null;
       this.beginStrike(side);
       return;
     }
-    this.pendingStrike = {
+    this.pendingAction = {
+      kind: "strike",
       side,
       requestedAt: this.time,
       expiresAt: this.time + STRIKE_BUFFER_SECONDS,
@@ -228,11 +242,12 @@ export class Duel {
     if (motionDebugEnabled)
       motionDebug("buffer", {
         action: "queued",
+        kind: "strike",
         side: side === -1 ? "left" : "right",
         remainingMs: Math.round(STRIKE_BUFFER_SECONDS * 1000),
       });
   }
-  private canStrike() {
+  private canAct() {
     return this.attack <= 1e-6 && this.evade <= 1e-6 && this.hurt <= 1e-6;
   }
   private beginStrike(side: Side) {
@@ -280,25 +295,40 @@ export class Duel {
     ) {
       this.learned = pred.side;
     }
-    this.sound = "swing";
+    this.pushSound("swing");
   }
   dodge(side: Side | 0) {
-    if (
-      this.phase === "fight" &&
-      this.attack <= 0 &&
-      this.evade <= 0 &&
-      this.hurt <= 0
-    ) {
-      this.direction = side;
-      this.evade = 0.68;
-      this.sound = "swing";
+    if (this.phase !== "fight") return;
+    if (this.canAct()) {
+      this.pendingAction = null;
+      this.beginDodge(side);
+      return;
     }
+    this.pendingAction = {
+      kind: "dodge",
+      side,
+      requestedAt: this.time,
+      expiresAt: this.time + STRIKE_BUFFER_SECONDS,
+    };
+    if (motionDebugEnabled)
+      motionDebug("buffer", {
+        action: "queued",
+        kind: "dodge",
+        side: side === -1 ? "left" : side === 1 ? "right" : "center",
+        remainingMs: Math.round(STRIKE_BUFFER_SECONDS * 1000),
+      });
+  }
+  private beginDodge(side: Side | 0) {
+    this.guard = false;
+    this.direction = side;
+    this.evade = 0.68;
+    this.pushSound("swing");
   }
   event(label: string, hit: boolean) {
     this.notice = label;
     this.fade = 0.63;
     this.impact = hit ? 0.16 : 0.06;
-    this.sound = hit ? "hit" : "block";
+    this.pushSound(hit ? "hit" : "block");
   }
   tick(dt: number, blocking: boolean) {
     if (this.phase === "intro") {
@@ -311,16 +341,16 @@ export class Duel {
     }
     if (this.phase !== "fight") return;
     this.time += dt;
-    this.fade -= dt;
-    this.impact -= dt;
-    this.hurt -= dt;
-    this.recoil -= dt;
-    this.evade -= dt;
+    this.fade = Math.max(0, this.fade - dt);
+    this.impact = Math.max(0, this.impact - dt);
+    this.hurt = Math.max(0, this.hurt - dt);
+    this.recoil = Math.max(0, this.recoil - dt);
+    this.evade = Math.max(0, this.evade - dt);
     this.guard =
       blocking && this.attack <= 0 && this.evade <= 0 && this.hurt <= 0;
     const old = this.attack;
-    this.attack -= dt;
-    if (old > 0.33 && this.attack <= 0.33) {
+    this.attack = Math.max(0, this.attack - dt);
+    if (!this.practiceMode && old > 0.33 && this.attack <= 0.33) {
       if (this.cover) {
         this.deflections++;
         this.recordOutcome("deflected");
@@ -336,32 +366,51 @@ export class Duel {
       }
     }
     if (this.attack <= 0) this.cover = 0;
-    if (this.pendingStrike) {
-      if (this.time > this.pendingStrike.expiresAt) {
+    if (this.pendingAction) {
+      if (this.time > this.pendingAction.expiresAt) {
         if (motionDebugEnabled)
           motionDebug("buffer", {
             action: "expired",
-            side: this.pendingStrike.side === -1 ? "left" : "right",
+            kind: this.pendingAction.kind,
+            side:
+              this.pendingAction.side === -1
+                ? "left"
+                : this.pendingAction.side === 1
+                  ? "right"
+                  : "center",
             waitMs: Math.round(
-              (this.time - this.pendingStrike.requestedAt) * 1000,
+              (this.time - this.pendingAction.requestedAt) * 1000,
             ),
           });
-        this.pendingStrike = null;
-      } else if (this.canStrike()) {
-        const { side, requestedAt } = this.pendingStrike;
-        this.pendingStrike = null;
-        this.beginStrike(side);
+        this.pendingAction = null;
+      } else if (this.canAct()) {
+        const pending = this.pendingAction;
+        this.pendingAction = null;
+        if (pending.kind === "strike") this.beginStrike(pending.side);
+        else this.beginDodge(pending.side);
         if (motionDebugEnabled)
           motionDebug("buffer", {
             action: "executed",
-            side: side === -1 ? "left" : "right",
-            waitMs: Math.round((this.time - requestedAt) * 1000),
+            kind: pending.kind,
+            side:
+              pending.side === -1
+                ? "left"
+                : pending.side === 1
+                  ? "right"
+                  : "center",
+            waitMs: Math.round((this.time - pending.requestedAt) * 1000),
           });
       }
     }
+    if (this.practiceMode) return;
     this.next -= dt;
     if (this.next <= 0 && this.enemy) {
-      if (this.evade > 0.17) {
+      const cleanEvade =
+        this.evade > 0.17 &&
+        (this.direction === 0 || this.direction !== this.enemySide);
+      const clippedEvade =
+        this.evade > 0.17 && this.direction === this.enemySide;
+      if (cleanEvade) {
         this.defended = this.time;
         this.dodges++;
         this.recordAction("E");
@@ -370,6 +419,12 @@ export class Duel {
         else if (this.direction === 1) this.dodgeRight++;
         else this.dodgeCenter++;
         this.event("Evaded", false);
+      } else if (clippedEvade) {
+        this.hp = Math.max(0, this.hp - 10);
+        this.recordOutcome("taken");
+        this.hurt = 0.24;
+        this.evade = 0;
+        this.event("Clipped", true);
       } else if (this.guard) {
         this.defended = this.time;
         this.guards++;

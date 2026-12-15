@@ -10,7 +10,7 @@ export const SENSOR_TUNING = {
   accelerationLimit: 22,
   accelerationGain: 2.6,
   spring: 14,
-  velocityDamping: 4.8,
+  velocityDamping: 7.8,
   velocityLimit: 4.2,
   displacementLimit: 0.5,
   punchWindowMs: 180,
@@ -51,6 +51,13 @@ export class SensorArm {
   private lowered = 0;
   private rest = 0;
   private punchWindow: PunchPoint[] = [];
+  private qTmp = new Quaternion();
+  private eulerTmp = new Euler(0, 0, 0, "ZXY");
+  private accelTmp = new Vector3();
+  private omegaTmp = new Vector3();
+  private aimTmp = new Vector3();
+  private upTmp = new Vector3();
+  private axisQuat = new Quaternion();
   guarding = false;
   reset() {
     this.velocity.setScalar(0);
@@ -60,12 +67,13 @@ export class SensorArm {
     this.punchWindow = [];
   }
   sample(v: number[]) {
-    if (!validSample(v) || v[1] <= this.time) return null;
+    if (!validSample(v)) return null;
     const [epoch, t, a, b, g, ax, ay, az, rx, ry, rz] = v;
-    const q = new Quaternion().setFromEuler(
-      new Euler(b * rad, g * rad, a * rad, "ZXY"),
-    );
-    const dt = Math.min(0.05, (t - this.time) / 1000);
+    if (epoch < this.epoch || (epoch === this.epoch && t <= this.time))
+      return null;
+    this.eulerTmp.set(b * rad, g * rad, a * rad, "ZXY");
+    const q = this.qTmp.setFromEuler(this.eulerTmp);
+    const dt = this.time < 0 ? 0 : Math.min(0.05, (t - this.time) / 1000);
     if (epoch !== this.epoch) {
       this.neutral.copy(q).invert();
       this.epoch = epoch;
@@ -77,7 +85,8 @@ export class SensorArm {
     q.premultiply(this.neutral);
     // Rotate phone acceleration into the calibrated frame, then limit drift
     // with a damped spring instead of unbounded double integration.
-    const accel = new Vector3(ax, ay, az)
+    const accel = this.accelTmp
+      .set(ax, ay, az)
       .applyQuaternion(q)
       .clampLength(0, SENSOR_TUNING.accelerationLimit);
     if (accel.length() < SENSOR_TUNING.accelerationDeadzone) accel.setScalar(0);
@@ -93,14 +102,17 @@ export class SensorArm {
         .clampLength(0, SENSOR_TUNING.displacementLimit);
     }
     // Short angular prediction to compensate a fraction of the sampling latency.
-    const omega = new Vector3(rx, ry, rz).multiplyScalar(rad).clampLength(0, 9);
+    const omega = this.omegaTmp
+      .set(rx, ry, rz)
+      .multiplyScalar(rad)
+      .clampLength(0, 9);
     const speed = omega.length();
-    if (speed)
-      q.multiply(
-        new Quaternion().setFromAxisAngle(omega.normalize(), speed * 0.015),
-      );
-    const aim = new Vector3(0, 0, -1).applyQuaternion(q);
-    const up = new Vector3(0, 1, 0).applyQuaternion(q);
+    if (speed) {
+      this.axisQuat.setFromAxisAngle(omega.normalize(), speed * 0.015);
+      q.multiply(this.axisQuat);
+    }
+    const aim = this.aimTmp.set(0, 0, -1).applyQuaternion(q);
+    const up = this.upTmp.set(0, 1, 0).applyQuaternion(q);
     const roll = Math.atan2(-up.x, up.y);
     const p = this.displacement;
     const hand: Hand = {
