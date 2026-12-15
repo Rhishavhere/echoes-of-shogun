@@ -328,7 +328,16 @@ export function fighter(
     );
     streak.position.y = -0.07;
     fore.add(streak);
-    return { arm, fore, s, leg, knee, streak };
+    return {
+      arm,
+      fore,
+      wrist: group(fore, 0, -0.35, 0),
+      s,
+      leg,
+      knee,
+      ankle: group(knee, 0, -0.41, 0),
+      streak,
+    };
   });
   const shadow = new T.Mesh(
     new T.PlaneGeometry(1.88, 1.88),
@@ -397,6 +406,7 @@ export function fighter(
   return {
     root,
     head,
+    joints: { body, arms },
     costume(i: number) {
       crown.visible = i === 2;
       mantle.visible = i > 0;

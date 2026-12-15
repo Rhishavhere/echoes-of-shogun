@@ -10,6 +10,7 @@ const relay = !!document.querySelector('meta[name="hand-relay"]');
 const roles = ["Left", "Right"] as const;
 
 export function Character({
+  lab = false,
   story,
   game,
   setup,
@@ -17,6 +18,7 @@ export function Character({
   webcam,
   begin,
 }: {
+  lab?: boolean;
   story: boolean;
   game: Duel;
   setup: boolean;
@@ -209,6 +211,33 @@ export function Character({
       motion.free = false;
     };
   }, []);
+  if (lab)
+    return (
+      <div className="lab-pair">
+        {relay && !error ? (
+          roles.map((name, i) => (
+            <div key={name}>
+              {links[i] === "online" ? (
+                <output
+                  ref={(el) => {
+                    readouts.current[i] = el;
+                  }}
+                >
+                  Enable motion
+                </output>
+              ) : links[i] ? (
+                <img src={links[i]} alt={name + " phone QR"} />
+              ) : (
+                <span>Connecting…</span>
+              )}
+              <small>{name}</small>
+            </div>
+          ))
+        ) : (
+          <p>Pairing unavailable. Use J and K or open the Windows game.</p>
+        )}
+      </div>
+    );
   if (!setup) return null;
   return (
     <div className="studio practice">

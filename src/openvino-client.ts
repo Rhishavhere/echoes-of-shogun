@@ -605,3 +605,14 @@ export class OpenVinoClient {
     }
   }
 }
+
+export function frameEndpoint() {
+  const tag = document.querySelector<HTMLMetaElement>(
+    'meta[name="pose-worker"]',
+  );
+  return (
+    (tag
+      ? "ws://127.0.0.1:" + (Number(tag.content) || 4284)
+      : OPENVINO_WS_URL) + "/frames"
+  );
+}

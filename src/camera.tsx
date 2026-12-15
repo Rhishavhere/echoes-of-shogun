@@ -3,7 +3,7 @@ import type { Duel } from "./duel";
 import { width, height } from "./zones";
 import { CameraMotion, type Movement, type TrackingStatus } from "./tracking";
 import {
-  OPENVINO_WS_URL,
+  frameEndpoint,
   calibrationHint,
   OpenVinoClient,
   OpenVinoPoseMapper,
@@ -452,15 +452,7 @@ export function Camera({
     const connectDelay = setTimeout(() => {
       if (!active) return;
       ovClient.current = new OpenVinoClient(
-        document.querySelector('meta[name="pose-worker"]')
-          ? "ws://127.0.0.1:" +
-              (Number(
-                document.querySelector<HTMLMetaElement>(
-                  'meta[name="pose-worker"]',
-                )?.content,
-              ) || 4284) +
-              "/frames"
-          : OPENVINO_WS_URL + "/frames",
+        frameEndpoint(),
         backendDeviceMode(backendRef.current),
         {
           onReady(msg) {
