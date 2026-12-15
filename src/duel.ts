@@ -23,7 +23,8 @@ import {
 import { motionDebug, motionDebugEnabled } from "./motion-debug.ts";
 
 export type Side = -1 | 1;
-export type Phase = "travel" | "menu" | "intro" | "fight" | "paused" | "end";
+export type Phase =
+  "travel" | "menu" | "intro" | "view" | "fight" | "paused" | "end";
 export const STRIKE_BUFFER_SECONDS = 0.12;
 
 const emptyActions = (): ActionCounts => ({
@@ -59,6 +60,7 @@ export class Duel {
   reactions: number[] = [];
   impactPower = 0;
   story = false;
+  askView = false;
   secondWind = false;
   phaseCue = 0;
   readonly rival = new Rival();
@@ -410,7 +412,8 @@ export class Duel {
     if (this.phase === "intro") {
       this.time += dt;
       if (this.time >= (this.story ? 2.8 : 1.5)) {
-        this.phase = "fight";
+        this.phase = this.askView ? "view" : "fight";
+        this.askView = false;
         this.time = 0;
       }
       return;

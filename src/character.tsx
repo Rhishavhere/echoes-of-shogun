@@ -164,6 +164,7 @@ export function Character({
             actor.current.phase === "fight" ||
             actor.current.phase === "travel" ||
             actor.current.phase === "intro" ||
+            actor.current.phase === "view" ||
             actor.current.phase === "paused"
           )
             input(i, values);

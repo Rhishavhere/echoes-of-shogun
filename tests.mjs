@@ -1043,3 +1043,28 @@ test("invalid tracking data cannot poison the following frames", () => {
       .every(Number.isFinite),
   );
 });
+
+test("view selection blocks combat after the entrance and does not consume the first warning", () => {
+  const d = new Duel();
+  d.start();
+  d.story = true;
+  d.askView = true;
+  advance(d, 160, false);
+  assert.equal(d.phase, "intro");
+  advance(d, 12, false);
+  assert.equal(d.phase, "view");
+  const next = d.next;
+  d.strike(-1);
+  d.dodge(1);
+  advance(d, 500, true);
+  assert.equal(d.next, next);
+  assert.equal(d.time, 0);
+  assert.equal(d.left, 0);
+  d.phase = "fight";
+  advance(d, 5, false);
+  assert.ok(d.next < next);
+  d.start();
+  d.story = true;
+  advance(d, 170, false);
+  assert.equal(d.phase, "fight");
+});

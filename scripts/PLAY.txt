@@ -19,6 +19,8 @@ Hold Shift to sprint or slide either pad to its edge. Continue resumes a saved c
 Motion training is optional. Select Skip training to go straight to the story.
 
 DUELS
+After the Gatekeeper enters, press 1 for shoulder view or 2 for side view.
+Use V during a duel or the pause menu to switch. The story remembers your choice.
 J and K or left and right click strike. Vary your timing and hand.
 Hold Space as the warning appears, or tap A or D in the indicated direction.
 Strike immediately after a defense for extra damage. Retry keeps your chapter.

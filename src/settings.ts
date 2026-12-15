@@ -5,6 +5,7 @@ export const settings = {
   feed: true,
   quality: "Balanced",
   checkpoint: 0,
+  storySide: null as boolean | null,
 };
 const key = "shogun.options.1";
 try {
@@ -13,6 +14,8 @@ try {
     if (typeof saved[name] === "boolean") settings[name] = saved[name];
   if (["Performance", "Balanced", "High"].includes(saved.quality))
     settings.quality = saved.quality;
+  if (typeof saved.storySide === "boolean")
+    settings.storySide = saved.storySide;
   if ([0, 1, 2].includes(saved.checkpoint))
     settings.checkpoint = saved.checkpoint;
   if (Number.isFinite(saved.volume) && saved.volume >= 0 && saved.volume <= 1)

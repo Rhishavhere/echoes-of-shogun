@@ -55,7 +55,7 @@ After a duel, the Sensei grades accuracy, defense and health. Reaction time aver
 
 **Try a counter.** When the incoming attack warning appears, hold Space. As soon as you see **Guarded**, release Space and strike. A well-timed counter deals extra damage. If the guardian starts anticipating your right hand, change the sequence that leads into your next punch.
 
-Duels open in third person with a first-person inset. In the pause menu you can hide the inset or switch to the **Side view (2D)** camera.
+After the Gatekeeper enters, choose **Shoulder view** (1) or **Side view** (2). The fight waits for your choice. Shoulder view is recommended for physical play. Press **V** during a duel to switch views, or use the pause menu to change the view and toggle the first-person inset. Your choice carries through retries and later chapters. Quick Duel skips this prompt.
 
 ## Motion setup
 

@@ -1,3 +1,4 @@
+import { captureViews, ViewChoice } from "./view-choice";
 import { Title } from "./title";
 import {
   Replay,
@@ -53,6 +54,20 @@ function cancelEndSound() {
 function finishLength() {
   return d.hp ? replayEnd : 1.6;
 }
+function chooseView(side: boolean) {
+  view.side = side;
+  if (
+    road.active &&
+    (settings.storySide !== null || d.phase === "view" || road.index > 0)
+  )
+    save({ storySide: side });
+  if (d.phase === "view") {
+    blocking = false;
+    d.phase = "fight";
+    enable();
+    tone(294, 293, 1, 0.14);
+  }
+}
 function start() {
   road.fall = 0;
   enable();
@@ -62,6 +77,7 @@ function start() {
   resetFighters?.();
   d.start();
   d.story = road.active;
+  d.askView = road.active && road.index === 0 && settings.storySide === null;
   d.chapter = road.active ? road.index : 2;
   blocking = false;
   tone(142, 44, 1.5, 0.5);
@@ -71,6 +87,8 @@ let traveling = false;
 function journey(index = 0) {
   start();
   road.begin(index);
+  if (index === 0) save({ storySide: null });
+  view.side = settings.storySide ?? false;
   save({ checkpoint: index });
   d.phase = "travel";
   tone(220, 219, 4, 0.21);
@@ -190,7 +208,10 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       elapsed,
       road.active ? road.index : -1,
       d.phase === "fight",
-      d.phase === "fight" || d.phase === "travel" || d.phase === "intro",
+      d.phase === "fight" ||
+        d.phase === "travel" ||
+        d.phase === "intro" ||
+        d.phase === "view",
       muted,
       d.secondWind,
       d.phase === "end" && d.hp > 0 && road.fall < replayEnd ? road.fall : null,
@@ -509,6 +530,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     renderer.setViewport(0, 0, innerWidth, innerHeight);
     cam.layers.set(0);
     cam.layers.enable(1);
+    if (d.phase === "view") captureViews(renderer, scene, arena, cam, stage);
     renderer.render(scene, cam);
     let totalCalls = renderer.info.render.calls;
     let totalTriangles = renderer.info.render.triangles;
@@ -690,7 +712,12 @@ function App() {
   }, []);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.repeat || error) return;
+      if (e.repeat || error || d.phase === "view") return;
+      if (e.code === "KeyV" && d.phase === "fight") {
+        chooseView(!view.side);
+        update();
+        return;
+      }
       if (d.phase === "end" && road.fall < finishLength()) {
         if (["Enter", "Space", "Escape"].includes(e.code)) {
           e.preventDefault();
@@ -899,7 +926,10 @@ function App() {
       {camera && (
         <div
           hidden={
-            paused || phase === "end" || (phase === "travel" && road.cinematic)
+            paused ||
+            phase === "view" ||
+            phase === "end" ||
+            (phase === "travel" && road.cinematic)
           }
         >
           <Camera
@@ -934,6 +964,14 @@ function App() {
             options={() => open("Settings")}
           />
         )}
+      {phase === "view" && (
+        <ViewChoice
+          choose={(side) => {
+            chooseView(side);
+            update();
+          }}
+        />
+      )}
       {phase === "intro" && road.active && (
         <div className="challenge">“{road.chapter.challenge}”</div>
       )}
@@ -1077,12 +1115,12 @@ function App() {
               <div className="views">
                 <small>Camera</small>
                 <div>
-                  {["Third person", "Side view (2D)"].map((label, i) => (
+                  {["Shoulder view", "Side view (2D)"].map((label, i) => (
                     <button
                       key={label}
                       aria-pressed={view.side === !!i}
                       onClick={() => {
-                        view.side = !!i;
+                        chooseView(!!i);
                         update();
                       }}
                     >
@@ -1121,9 +1159,10 @@ function App() {
                 </p>
                 <p>
                   Vary your attacks. The guardian learns which hand you favor.
-                  Press Esc to change views, sound or hand sensitivity. F2
-                  toggles the AI feed. R recenters motion. Hold Shift to run.
-                  Time a guard just before impact to extend the counter window.
+                  Press V to switch views during duels, or Esc for camera, sound
+                  and sensitivity. F2 toggles the AI feed. R recenters motion.
+                  Hold Shift to run. Time a guard just before impact to extend
+                  the counter window.
                 </p>
               </>
             ) : end ? (
