@@ -1,0 +1,22 @@
+{
+  "openvinoVersion": "2026.5.1-23908-ab249a03430-releases/2026/5.1",
+  "rows": [
+    {
+      "mode": "INTEL_GPU",
+      "device": "GPU.0",
+      "meanMs": 9.52,
+      "p95Ms": 9.73,
+      "fps": 105.1,
+      "hardware": "Intel(R) RaptorLake-S Mobile Graphics Controller (iGPU)"
+    },
+    {
+      "mode": "INTEL_CPU",
+      "device": "CPU",
+      "meanMs": 2.24,
+      "p95Ms": 2.98,
+      "fps": 447.1,
+      "hardware": "13th Gen Intel(R) Core(TM) i5-13450HX"
+    }
+  ],
+  "raw": "OpenVINO 2026.5.1-23908-ab249a03430-releases/2026/5.1 | IR: movenet_lightning.xml (NHWC, i32)\r\nAvailable devices: CPU (13th Gen Intel(R) Core(TM) i5-13450HX), GPU.0 (Intel(R) RaptorLake-S Mobile Graphics Controller (iGPU)), GPU.1 (NVIDIA GeForce RTX 3050 6GB Laptop GPU (dGPU))\r\n\r\nRunning 20 warmup + 100 timed inferences per Intel device...\r\n\r\nMode        Device    Mean (ms)   P95 (ms)      FPS  Hardware\r\n----------------------------------------------------------------------------------------\r\nINTEL_GPU   GPU.0          9.52       9.73    105.1  Intel(R) RaptorLake-S Mobile Graphics Controller (iGPU)\r\nINTEL_CPU   CPU            2.24       2.98    447.1  13th Gen Intel(R) Core(TM) i5-13450HX"
+}

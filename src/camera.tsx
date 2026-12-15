@@ -2,6 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import type { Duel } from "./duel";
 import { width, height } from "./zones";
 import { CameraMotion, type Movement, type TrackingStatus } from "./tracking";
+import {
+  OPENVINO_WS_URL,
+  OpenVinoClient,
+  OpenVinoPoseMapper,
+  type OpenVinoDeviceMode,
+  type OpenVinoTelemetry,
+  type PoseLandmarks,
+  type VisionBackend,
+} from "./openvino-client";
 import { clearMotion, motion } from "./practice";
 import { motionDebug, motionDebugEnabled } from "./motion-debug";
 
@@ -11,6 +20,7 @@ const CAMERA_RECENTER_COUNTDOWN_SECONDS = 3;
 
 type CameraDiagnostic = {
   frameIntervalMs: number;
+  trackingMs: number;
   status: TrackingStatus;
   confidence: number;
   leftZone: number;
@@ -58,6 +68,53 @@ function drawCover(context: CanvasRenderingContext2D, video: HTMLVideoElement) {
   context.drawImage(video, sx, sy, sw, sh, 0, 0, width, height);
 }
 
+function drawPoseOverlay(
+  canvas: HTMLCanvasElement | null,
+  landmarks: PoseLandmarks,
+) {
+  const ctx = canvas?.getContext("2d");
+  if (!canvas || !ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const pairs: Array<[keyof PoseLandmarks, keyof PoseLandmarks]> = [
+    ["leftShoulder", "rightShoulder"],
+    ["leftShoulder", "leftElbow"],
+    ["leftElbow", "leftWrist"],
+    ["rightShoulder", "rightElbow"],
+    ["rightElbow", "rightWrist"],
+  ];
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#8be8d1";
+  for (const [aKey, bKey] of pairs) {
+    const a = landmarks[aKey];
+    const b = landmarks[bKey];
+    if (!a || !b || a.score < 0.25 || b.score < 0.25) continue;
+    ctx.beginPath();
+    ctx.moveTo(a.x * w, a.y * h);
+    ctx.lineTo(b.x * w, b.y * h);
+    ctx.stroke();
+  }
+
+  for (const [key, pt] of Object.entries(landmarks)) {
+    if (!pt || pt.score < 0.25) continue;
+    ctx.fillStyle =
+      key === "leftWrist" || key === "rightWrist"
+        ? "#ffca6e"
+        : key === "nose"
+          ? "#ff6d4d"
+          : "#e9f6ff";
+    ctx.beginPath();
+    ctx.arc(pt.x * w, pt.y * h, key.includes("Wrist") ? 6 : 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function backendDeviceMode(backend: VisionBackend): OpenVinoDeviceMode {
+  return backend === "openvino-gpu" ? "INTEL_GPU" : "INTEL_CPU";
+}
+
 export function Camera({
   game,
   close,
@@ -73,14 +130,46 @@ export function Camera({
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const sample = useRef<HTMLCanvasElement>(null);
+  const poseCanvas = useRef<HTMLCanvasElement>(null);
   const guide = useRef<HTMLDivElement>(null);
   const calibration = useRef<CameraMotion | null>(null);
+  const ovMapper = useRef(new OpenVinoPoseMapper(false));
+  const ovClient = useRef<OpenVinoClient | null>(null);
   const latest = useRef<Uint8ClampedArray | null>(null);
+  const latestPose = useRef<PoseLandmarks | null>(null);
   const videoFaulted = useRef(false);
   const lastDiagnostic = useRef({ at: 0, key: "" });
   const lastOverlay = useRef(0);
+  const lastTelemetryUi = useRef(0);
+  const readyRef = useRef(false);
+  const trackingStatusRef = useRef<TrackingStatus>("uncalibrated");
+  const calibrateRef = useRef<(frame?: Uint8ClampedArray | null) => void>(
+    () => {},
+  );
+  const gameRef = useRef(game);
+  gameRef.current = game;
+  const debugRef = useRef(debug);
+  debugRef.current = debug;
+  const showDiagRef = useRef(debug || motionDebugEnabled);
+  const [backend, setBackend] = useState<VisionBackend>("classic");
+  const isOpenVino = backend !== "classic";
+  const isOpenVinoRef = useRef(isOpenVino);
+  isOpenVinoRef.current = isOpenVino;
+  const backendRef = useRef(backend);
+  backendRef.current = backend;
+  const [fallbackNotice, setFallbackNotice] = useState("");
+  const [ovTelemetry, setOvTelemetry] = useState<OpenVinoTelemetry | null>(
+    null,
+  );
+  const [ovMeta, setOvMeta] = useState<{
+    activeDevice: string;
+    fullDeviceName: string;
+    openvinoVersion: string;
+  } | null>(null);
   const [count, countDown] = useState(0);
   const [body, track] = useState(false);
+  const bodyRef = useRef(body);
+  bodyRef.current = body;
   const [ready, setReady] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [label, status] = useState("Connecting");
@@ -93,40 +182,70 @@ export function Camera({
   const [retry, setRetry] = useState(0);
   const [diagnostic, setDiagnostic] = useState<CameraDiagnostic | null>(null);
   const showDiagnostics = debug || motionDebugEnabled;
+  showDiagRef.current = showDiagnostics;
 
   function invalidateCalibration(message: string, videoFailure = false) {
     videoFaulted.current ||= videoFailure;
     calibration.current = null;
+    ovMapper.current.reset();
     latest.current = null;
+    latestPose.current = null;
     countDown(0);
     clearMotion();
     setCalibrated(false);
+    trackingStatusRef.current = "uncalibrated";
     setTrackingStatus("uncalibrated");
+    readyRef.current = false;
     setReady(false);
     status(message);
   }
 
   function calibrate(frame = latest.current) {
+    if (isOpenVinoRef.current) {
+      const pose = latestPose.current;
+      if (!pose) return;
+      ovMapper.current.setBodyTracking(bodyRef.current);
+      if (!ovMapper.current.calibrate(pose)) {
+        status("Step back slightly so nose and shoulders are visible");
+        return;
+      }
+      videoFaulted.current = false;
+      countDown(0);
+      clearMotion();
+      setCalibrated(true);
+      trackingStatusRef.current = "uncalibrated";
+      setTrackingStatus("uncalibrated");
+      status("Calibrated · OpenVINO pose ready");
+      return;
+    }
     if (!frame || cameraError) return;
     calibration.current = new CameraMotion(frame, body);
     videoFaulted.current = false;
     countDown(0);
     clearMotion();
     setCalibrated(true);
+    trackingStatusRef.current = "uncalibrated";
     setTrackingStatus("uncalibrated");
     status("Calibrated · hold still");
   }
+  calibrateRef.current = calibrate;
 
   useEffect(() => {
     if (!count) return;
     const timer = setTimeout(() => {
-      if (count === 1) calibrate();
+      if (count === 1) calibrateRef.current();
       else countDown(count - 1);
     }, 1000);
     return () => clearTimeout(timer);
   }, [count]);
 
   useEffect(() => {
+    if (isOpenVino) {
+      setCameraError("");
+      setDevices([]);
+      setDeviceMessage("");
+      return;
+    }
     let active = true;
     let stream: MediaStream | undefined;
     let videoTrack: MediaStreamTrack | undefined;
@@ -239,13 +358,221 @@ export function Camera({
       mediaDevices?.removeEventListener("devicechange", refreshDevices);
       stop();
     };
-  }, [retry, selectedDevice]);
+  }, [isOpenVino, retry, selectedDevice]);
+
+  useEffect(() => {
+    if (!isOpenVino) {
+      ovClient.current?.close();
+      ovClient.current = null;
+      setOvTelemetry(null);
+      setOvMeta(null);
+      motion.vision = null;
+      return;
+    }
+    let active = true;
+    let lastPacketAt = 0;
+    let phase = gameRef.current.phase;
+    setCameraError("");
+    status("Connecting OpenVINO worker");
+
+    // Small delay ensures browser getUserMedia has released the camera handle.
+    const connectDelay = setTimeout(() => {
+      if (!active) return;
+      ovClient.current = new OpenVinoClient(
+        OPENVINO_WS_URL,
+        backendDeviceMode(backendRef.current),
+        {
+          onReady(msg) {
+            if (!active) return;
+            setOvMeta({
+              activeDevice: msg.activeDevice,
+              fullDeviceName: msg.fullDeviceName,
+              openvinoVersion: msg.openvinoVersion,
+            });
+            status(`OpenVINO ${msg.activeDevice} · align pose`);
+          },
+          onDeviceChanged(msg) {
+            if (!active) return;
+            setOvMeta((prev) => ({
+              activeDevice: msg.activeDevice,
+              fullDeviceName: msg.fullDeviceName,
+              openvinoVersion: prev?.openvinoVersion ?? "",
+            }));
+            status(`OpenVINO switched to ${msg.activeDevice}`);
+          },
+          onError(message) {
+            if (!active) return;
+            setFallbackNotice(
+              `${message} · fell back to Classic Camera Zones (JS)`,
+            );
+            motion.vision = null;
+            setBackend("classic");
+            invalidateCalibration("OpenVINO camera error · Classic Camera Zones");
+          },
+          onUnavailable(reason) {
+            if (!active) return;
+            setFallbackNotice(
+              `${reason} · fell back to Classic Camera Zones (JS)`,
+            );
+            motion.vision = null;
+            setBackend("classic");
+            invalidateCalibration("OpenVINO offline · Classic Camera Zones");
+          },
+          onPose(packet) {
+            if (!active) return;
+            const now = performance.now();
+            const frameIntervalMs = lastPacketAt ? now - lastPacketAt : 0;
+            lastPacketAt = now;
+            latestPose.current = packet.landmarks;
+            drawPoseOverlay(poseCanvas.current, packet.landmarks);
+
+            if (!readyRef.current) {
+              readyRef.current = true;
+              setReady(true);
+            }
+
+            motion.vision = {
+              backend: packet.telemetry.requestedMode,
+              device: packet.telemetry.activeDevice,
+              fullDeviceName: packet.telemetry.fullDeviceName,
+              inferenceMs: packet.telemetry.meanInferenceMs,
+              fps: packet.telemetry.captureFps,
+              precision: packet.telemetry.precision,
+            };
+            if (now - lastTelemetryUi.current >= 180) {
+              lastTelemetryUi.current = now;
+              setOvTelemetry(packet.telemetry);
+            }
+
+            const currentGame = gameRef.current;
+            if (currentGame.phase !== phase) {
+              phase = currentGame.phase;
+              ovMapper.current.setBodyTracking(bodyRef.current);
+              clearMotion();
+            }
+
+            if (!ovMapper.current.isCalibrated()) {
+              if (trackingStatusRef.current !== "uncalibrated") {
+                trackingStatusRef.current = "uncalibrated";
+                setTrackingStatus("uncalibrated");
+              }
+              status(`OpenVINO ${packet.telemetry.activeDevice} · Align & Calibrate`);
+              return;
+            }
+
+            const reading = ovMapper.current.read(
+              packet.landmarks,
+              packet.confidence,
+            );
+            if (trackingStatusRef.current !== reading.status) {
+              trackingStatusRef.current = reading.status;
+              setTrackingStatus(reading.status);
+            }
+            const head = guide.current?.children[0] as HTMLElement | undefined;
+            if (head)
+              head.style.transform =
+                "translate(" +
+                (reading.offset.x / 12) * 100 +
+                "%," +
+                (reading.offset.y / 14) * 100 +
+                "%)";
+
+            if (showDiagRef.current) {
+              const details: CameraDiagnostic = {
+                frameIntervalMs: Number(frameIntervalMs.toFixed(1)),
+                trackingMs: packet.telemetry.inferenceMs,
+                status: reading.status,
+                confidence: Number(reading.confidence.toFixed(2)),
+                leftZone: Number(reading.zones[0].toFixed(3)),
+                rightZone: Number(reading.zones[1].toFixed(3)),
+                action: reading.action,
+                reason: `${packet.telemetry.activeDevice}:${reading.reason}`,
+              };
+              const key = `${details.status}:${details.action}:${details.reason}`;
+              if (
+                key !== lastDiagnostic.current.key ||
+                now - lastDiagnostic.current.at >= 1000
+              ) {
+                if (debugRef.current) console.info("[motion:openvino]", details);
+                else motionDebug("openvino", details);
+                lastDiagnostic.current = { at: now, key };
+              }
+              if (now - lastOverlay.current >= 500) {
+                setDiagnostic(details);
+                lastOverlay.current = now;
+              }
+            }
+
+            if (reading.status === "lost") {
+              clearMotion();
+              status("Pose lost · step into frame");
+              return;
+            }
+            if (reading.status === "degraded") {
+              clearMotion();
+              status("Pose uncertain · hold still");
+              return;
+            }
+            if (currentGame.phase === "paused") {
+              clearMotion();
+              status("Paused");
+              return;
+            }
+
+            const input: Movement = reading.action;
+            motion.lean = Math.max(-1, Math.min(1, reading.offset.x / 10));
+            motion.drop = Math.max(0, Math.min(1, reading.offset.y / 8));
+            motion.guard = input === "guard";
+            if (input === "left" || input === "right")
+              currentGame.strike(input === "left" ? -1 : 1);
+            if (
+              input === "duck" ||
+              input === "lean left" ||
+              input === "lean right"
+            )
+              currentGame.dodge(
+                input === "duck" ? 0 : input === "lean left" ? -1 : 1,
+              );
+
+            if (input !== "ready" && input !== "wait") {
+              status(`${input} · ${packet.telemetry.activeDevice}`);
+            } else {
+              status(
+                input === "ready"
+                  ? `Ready · OpenVINO ${packet.telemetry.activeDevice}`
+                  : `Return to center · ${packet.telemetry.activeDevice}`,
+              );
+            }
+          },
+        },
+      );
+    }, 120);
+
+    return () => {
+      active = false;
+      clearTimeout(connectDelay);
+      ovClient.current?.close();
+      ovClient.current = null;
+      motion.vision = null;
+    };
+  }, [isOpenVino]);
+
+  useEffect(() => {
+    if (isOpenVino && ovClient.current) {
+      ovClient.current.setDevice(backendDeviceMode(backend));
+    }
+  }, [backend, isOpenVino]);
+
+  useEffect(() => {
+    ovMapper.current.setBodyTracking(body);
+  }, [body]);
 
   useEffect(() => {
     if (!showDiagnostics) setDiagnostic(null);
   }, [showDiagnostics]);
 
   useEffect(() => {
+    if (isOpenVino) return;
     let last = -1,
       changed = performance.now(),
       lastFrameAt = 0,
@@ -295,7 +622,10 @@ export function Camera({
       drawCover(context, currentVideo);
       const pixels = context.getImageData(0, 0, width, height).data;
       latest.current = pixels;
-      setReady(true);
+      if (!readyRef.current) {
+        readyRef.current = true;
+        setReady(true);
+      }
 
       if (game.phase !== phase) {
         phase = game.phase;
@@ -303,13 +633,21 @@ export function Camera({
         clearMotion();
       }
       if (!calibration.current) {
-        setTrackingStatus("uncalibrated");
+        if (trackingStatusRef.current !== "uncalibrated") {
+          trackingStatusRef.current = "uncalibrated";
+          setTrackingStatus("uncalibrated");
+        }
         if (!videoFaulted.current) status("Align");
         return;
       }
 
+      const trackStarted = showDiagnostics ? performance.now() : 0;
       const reading = calibration.current.read(pixels);
-      setTrackingStatus(reading.status);
+      const trackingMs = showDiagnostics ? performance.now() - trackStarted : 0;
+      if (trackingStatusRef.current !== reading.status) {
+        trackingStatusRef.current = reading.status;
+        setTrackingStatus(reading.status);
+      }
       const head = guide.current?.children[0] as HTMLElement | undefined;
       if (head)
         head.style.transform =
@@ -322,6 +660,7 @@ export function Camera({
       if (showDiagnostics) {
         const details: CameraDiagnostic = {
           frameIntervalMs: Number(frameIntervalMs.toFixed(1)),
+          trackingMs: Number(trackingMs.toFixed(2)),
           status: reading.status,
           confidence: Number(reading.confidence.toFixed(2)),
           leftZone: Number(reading.zones[0].toFixed(3)),
@@ -379,7 +718,23 @@ export function Camera({
       }
     }, CAMERA_SAMPLE_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [game, cameraError, debug, showDiagnostics]);
+  }, [game, cameraError, debug, showDiagnostics, isOpenVino]);
+
+  function switchBackend(next: VisionBackend) {
+    if (next === backend) return;
+    setFallbackNotice("");
+    setCameraError("");
+    const wasOpenVino = backend !== "classic";
+    const willBeOpenVino = next !== "classic";
+    if (!wasOpenVino || !willBeOpenVino) {
+      invalidateCalibration(
+        willBeOpenVino
+          ? "Connecting OpenVINO worker"
+          : "Classic Camera Zones · align",
+      );
+    }
+    setBackend(next);
+  }
 
   function selectCamera(deviceId: string) {
     invalidateCalibration("Camera changed · recalibrate");
@@ -389,6 +744,15 @@ export function Camera({
 
   function startCalibration() {
     if (!ready) return;
+    if (isOpenVino) {
+      const pose = latestPose.current;
+      if (!pose) return;
+      invalidateCalibration("Hold still · calibrating OpenVINO pose");
+      latestPose.current = pose;
+      if (body) countDown(CAMERA_RECENTER_COUNTDOWN_SECONDS);
+      else calibrate();
+      return;
+    }
     const frame = latest.current;
     if (!frame) return;
     invalidateCalibration("Hold still · keep both hand zones clear");
@@ -407,8 +771,51 @@ export function Camera({
     <div className={setup ? "studio" : "live"}>
       <canvas ref={sample} width={width} height={height} hidden />
       {setup && <small>Character · local practice</small>}
+      <div className="backend-switch" role="group" aria-label="Vision backend">
+        {(
+          [
+            ["openvino-gpu", "OpenVINO · Intel GPU"],
+            ["openvino-cpu", "OpenVINO · Intel CPU"],
+            ["classic", "Classic Camera Zones (JS)"],
+          ] as const
+        ).map(([id, text]) => (
+          <button
+            key={id}
+            aria-pressed={backend === id}
+            onClick={() => switchBackend(id)}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+      {fallbackNotice && (
+        <p className="fallback-notice" role="status">
+          {fallbackNotice}
+        </p>
+      )}
+      {isOpenVino && (ovTelemetry || ovMeta) && (
+        <div className="openvino-badge" aria-live="polite">
+          <span>
+            {ovTelemetry?.fullDeviceName ?? ovMeta?.fullDeviceName ?? "Intel OpenVINO"}
+          </span>
+          <small>
+            {ovTelemetry
+              ? `${ovTelemetry.activeDevice} · ${ovTelemetry.precision} · ${ovTelemetry.meanInferenceMs} ms (p95 ${ovTelemetry.p95InferenceMs} ms) · ${ovTelemetry.captureFps} FPS`
+              : `${ovMeta?.activeDevice ?? ""} · OpenVINO ${ovMeta?.openvinoVersion ?? ""}`}
+          </small>
+        </div>
+      )}
       <div className="feed">
-        <video ref={video} muted playsInline />
+        {isOpenVino ? (
+          <canvas
+            ref={poseCanvas}
+            className="pose-canvas"
+            width={320}
+            height={200}
+          />
+        ) : (
+          <video ref={video} muted playsInline />
+        )}
         <i />
         <i />
         <div ref={guide} className="guide">
@@ -416,8 +823,8 @@ export function Camera({
         </div>
         {showDiagnostics && diagnostic && (
           <pre className="camera-debug" aria-live="polite">
-            {diagnostic.frameIntervalMs} ms · {diagnostic.status} · conf{" "}
-            {diagnostic.confidence}
+            {diagnostic.frameIntervalMs} ms · track {diagnostic.trackingMs} ms ·{" "}
+            {diagnostic.status} · conf {diagnostic.confidence}
             {"\n"}zones {diagnostic.leftZone} / {diagnostic.rightZone}
             {"\n"}
             {diagnostic.action} · {diagnostic.reason}
@@ -425,15 +832,16 @@ export function Camera({
         )}
       </div>
       <strong aria-live="polite">
-        ● Camera · {cameraError ? "Unavailable" : label} · {trackingStatus}
+        ● {isOpenVino ? "OpenVINO" : "Camera"} ·{" "}
+        {cameraError ? "Unavailable" : label} · {trackingStatus}
       </strong>
-      {cameraError && (
+      {!isOpenVino && cameraError && (
         <div className="camera-error" role="alert">
           <p>{cameraError}</p>
           <button onClick={retryCamera}>Retry camera</button>
         </div>
       )}
-      {devices.length > 1 && (
+      {!isOpenVino && devices.length > 1 && (
         <label className="camera-device">
           Camera input
           <select
@@ -449,12 +857,13 @@ export function Camera({
           </select>
         </label>
       )}
-      {deviceMessage && <small>{deviceMessage}</small>}
+      {!isOpenVino && deviceMessage && <small>{deviceMessage}</small>}
       {setup && !cameraError && (
         <>
           <p>
-            Keep hands clear of the boxes to calibrate. Reach into either box to
-            strike or both to guard.
+            {isOpenVino
+              ? "Stand in view of the camera to calibrate. Punch with either wrist, raise both hands to guard, or lean/duck."
+              : "Keep hands clear of the boxes to calibrate. Reach into either box to strike or both to guard."}
           </p>
           <label>
             <input

@@ -8,6 +8,14 @@ export const motion = {
   selection: 2,
   hands: [null, null] as Pair<Hand | null>,
   practice: false,
+  vision: null as {
+    backend: string;
+    device: string;
+    fullDeviceName: string;
+    inferenceMs: number;
+    fps: number;
+    precision: string;
+  } | null,
 };
 export function clearMotion() {
   motion.guard = false;
@@ -17,8 +25,7 @@ export function clearMotion() {
 }
 export const practice = new Duel();
 practice.phase = "fight";
+practice.practiceMode = true;
 export function advancePractice(dt: number, guard: boolean) {
-  practice.attack -= dt;
-  practice.evade -= dt;
-  practice.guard = guard && practice.attack <= 0 && practice.evade <= 0;
+  practice.tick(dt, guard);
 }

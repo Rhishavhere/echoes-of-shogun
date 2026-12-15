@@ -14,7 +14,11 @@ const view = { side: false, inset: true, angle: 0 };
 let audio: AudioContext | undefined,
   muted = false,
   blocking = false,
-  fps = 0;
+  fps = 0,
+  debugOverlay = false,
+  endTimer: ReturnType<typeof setTimeout> | undefined,
+  resetFighters: (() => void) | undefined;
+const renderStats = { calls: 0, triangles: 0 };
 function tone(f: number, to: number, length: number, vol = 0.16) {
   if (!audio || muted) return;
   const a = audio,
@@ -33,8 +37,17 @@ function enable() {
   audio ??= new AudioContext();
   void audio.resume();
 }
+function cancelEndSound() {
+  if (endTimer !== undefined) {
+    clearTimeout(endTimer);
+    endTimer = undefined;
+  }
+}
 function start() {
   enable();
+  cancelEndSound();
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  resetFighters?.();
   d.start();
   blocking = false;
   tone(142, 44, 1.5, 0.5);
@@ -82,10 +95,16 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     elapsed = 0,
     acc = 0,
     frames = 0,
+    rectFrame = 0,
     sample = last,
     lastUI = "",
     angle = 0.34,
-    bell = false;
+    bell = false,
+    prevPhase = d.phase;
+  resetFighters = () => {
+    player.reset();
+    guardian.reset();
+  };
   const timing = motionDebugEnabled
     ? {
         started: performance.now(),
@@ -111,10 +130,11 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     }
     acc += dt;
     if (d.phase !== "paused") elapsed += dt;
+    const preview = motion.practice && d.phase === "menu";
     const tickStarted = timing ? performance.now() : 0;
     let ticks = 0;
     while (acc >= 1 / 60) {
-      if (motion.practice) advancePractice(1 / 60, blocking || motion.guard);
+      if (preview) advancePractice(1 / 60, blocking || motion.guard);
       d.tick(1 / 60, blocking || motion.guard);
       acc -= 1 / 60;
       ticks++;
@@ -125,18 +145,25 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       timing.totalTickWorkMs += tickWorkMs;
       timing.maxTickWorkMs = Math.max(timing.maxTickWorkMs, tickWorkMs);
     }
-    if (d.sound) {
-      if (d.phase === "end") {
-        setTimeout(() => tone(d.hp ? 638 : 120, d.hp ? 636 : 47, 2), 180);
-      }
-      if (d.sound === "hit") {
+    const activeDuel = preview ? practice : d;
+    for (const snd of activeDuel.consumeSounds()) {
+      if (snd === "hit") {
         tone(192, 39, 0.34, 0.57);
         tone(650, 65, 0.12);
+      } else if (snd === "swing") {
+        tone(240, 46, 0.2);
+      } else if (snd === "block") {
+        tone(765, 460, 0.28);
       }
-      if (d.sound === "swing") tone(240, 46, 0.2);
-      if (d.sound === "block") tone(765, 460, 0.28);
-      d.sound = "";
     }
+    if (prevPhase !== "end" && d.phase === "end") {
+      cancelEndSound();
+      endTimer = setTimeout(() => {
+        endTimer = undefined;
+        tone(d.hp ? 638 : 120, d.hp ? 636 : 47, 2);
+      }, 180);
+    }
+    prevPhase = d.phase;
     if (d.next < 0.67 && !bell) {
       tone(335, 300, 0.54);
       bell = true;
@@ -149,7 +176,6 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
           ? T.MathUtils.smootherstep(d.time, 0, 1.5)
           : 1;
     drift(elapsed);
-    const preview = motion.practice && d.phase === "menu";
     player.animate(
       elapsed,
       preview ? practice : d,
@@ -166,11 +192,13 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
         10,
         dt,
       );
+      const dx = player.root.position.x + 0.82;
+      const dz = player.root.position.z;
       player.root.rotation.y = angle;
       player.root.position.set(
-        -0.69 - player.root.position.z * Math.cos(angle),
+        -0.69 + dx * Math.sin(angle) + dz * Math.cos(angle),
         0,
-        0.32,
+        0.32 + dx * Math.cos(angle) - dz * Math.sin(angle),
       );
     }
     guardian.root.visible = !preview;
@@ -218,14 +246,17 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       const p =
         1 -
         d.impact /
-          (d.impact > 0.06 || ["Hit", "Strike", "Counter"].includes(d.notice)
+          (d.impact > 0.06 ||
+          ["Hit", "Clipped", "Strike", "Counter"].includes(d.notice)
             ? 0.16
             : 0.06);
       for (let i = 0; i < 22; i++) {
         const a = i * 2.4,
           r = 0.08 + p * (0.26 + (i % 5) * 0.096);
         particle.position.set(
-          (d.notice === "Hit" || d.notice === "Guarded" ? -0.47 : 0.47) +
+          (d.notice === "Hit" || d.notice === "Clipped" || d.notice === "Guarded"
+            ? -0.47
+            : 0.47) +
             Math.cos(a) * r,
           1.29 + Math.sin(a) * r - p * p * 0.24,
           0.38 - follow * 0.38,
@@ -238,30 +269,46 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       sparks.instanceMatrix.needsUpdate = true;
     }
     renderer.render(scene, cam);
+    let totalCalls = renderer.info.render.calls;
+    let totalTriangles = renderer.info.render.triangles;
     if (view.inset && d.phase === "fight") {
-      // Follow the head position, stabilizing pitch and roll against torso motion.
-      player.head.getWorldPosition(eyePos);
-      guardian.head.getWorldPosition(focus);
-      eyes.position.copy(eyePos);
-      eyes.position.y += 0.035;
-      focus.y -= 0.32;
-      eyes.lookAt(focus);
-      const { left, bottom, width, height } = rect;
-      renderer.setScissor(left, innerHeight - bottom, width, height);
-      renderer.setViewport(left, innerHeight - bottom, width, height);
-      renderer.setScissorTest(true);
-      renderer.render(scene, eyes);
-      renderer.setScissorTest(false);
-      renderer.setViewport(0, 0, innerWidth, innerHeight);
+      if (rectFrame++ % 15 === 0) rect = inset.getBoundingClientRect();
+      const left = Math.round(rect.left),
+        width = Math.round(rect.width),
+        height = Math.round(rect.height),
+        bottom = Math.round(innerHeight - rect.bottom);
+      if (width > 0 && height > 0) {
+        // Follow the head position, stabilizing pitch and roll against torso motion.
+        player.head.getWorldPosition(eyePos);
+        guardian.head.getWorldPosition(focus);
+        eyes.position.copy(eyePos);
+        eyes.position.y += 0.035;
+        focus.y -= 0.32;
+        eyes.lookAt(focus);
+        renderer.setScissor(left, bottom, width, height);
+        renderer.setViewport(left, bottom, width, height);
+        renderer.setScissorTest(true);
+        renderer.render(scene, eyes);
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, innerWidth, innerHeight);
+        totalCalls += renderer.info.render.calls;
+        totalTriangles += renderer.info.render.triangles;
+      }
     }
     frames++;
     if (now - sample >= 600) {
       fps = Math.round((frames * 1000) / (now - sample));
+      renderStats.calls = totalCalls;
+      renderStats.triangles = totalTriangles;
       sample = now;
       frames = 0;
     }
     const ui = [
-      fps,
+      debugOverlay ? fps : 0,
+      debugOverlay ? renderStats.calls : 0,
+      debugOverlay && motion.vision
+        ? `${motion.vision.device}:${motion.vision.inferenceMs}:${motion.vision.fps}`
+        : "",
       d.phase,
       d.hp,
       d.enemy,
@@ -285,6 +332,8 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
         frameHz: Number((timing.frames * 1000 / windowMs).toFixed(1)),
         averageFrameMs: Number((timing.totalFrameMs / timing.frames).toFixed(2)),
         maxFrameMs: Number(timing.maxFrameMs.toFixed(2)),
+        drawCalls: totalCalls,
+        triangles: totalTriangles,
         simulationTicks: timing.ticks,
         averageTickWorkMs: Number(
           (timing.totalTickWorkMs / Math.max(1, timing.ticks)).toFixed(3),
@@ -302,6 +351,12 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       timing.cappedFrameMs = 0;
     }
   });
+  return () => {
+    window.removeEventListener("resize", resize);
+    renderer.setAnimationLoop(null);
+    renderer.dispose();
+    resetFighters = undefined;
+  };
 }
 function App() {
   const [camera, setCamera] = useState(false);
@@ -314,29 +369,41 @@ function App() {
     blocking = false;
     clearMotion();
   }
-  useEffect(() => {
-    motion.practice = character && d.phase === "menu";
-  }, [character, d.phase]);
   const [, refresh] = useState(0),
     [help, setHelp] = useState(false),
     [debug, setDebug] = useState(false),
     [error, setError] = useState(false);
+  const phase = d.phase;
+  useEffect(() => {
+    motion.practice = (character || camera) && phase === "menu";
+  }, [character, camera, phase]);
+  useEffect(() => {
+    debugOverlay = debug;
+  }, [debug]);
   function update() {
     refresh((i) => i + 1);
   }
   useEffect(() => {
     const el = document.querySelector("canvas")!;
+    let disposeScene: (() => void) | undefined;
     try {
-      renderScene(el, update);
+      disposeScene = renderScene(el, update);
     } catch (e) {
       console.error(e);
       setError(true);
     }
-    el.addEventListener("webglcontextlost", () => setError(true));
-    window.addEventListener("blur", () => {
+    const onLost = () => setError(true);
+    const onBlur = () => {
       blocking = false;
       if (d.phase === "fight") pause();
-    });
+    };
+    el.addEventListener("webglcontextlost", onLost);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      el.removeEventListener("webglcontextlost", onLost);
+      window.removeEventListener("blur", onBlur);
+      disposeScene?.();
+    };
   }, []);
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -356,7 +423,8 @@ function App() {
       if (e.code === "Enter" && !(e.target instanceof HTMLButtonElement)) {
         if (d.phase === "end" && camera) {
           d.phase = "menu";
-          setCharacter(true);
+          setCamera(true);
+          setCharacter(false);
         } else if ((d.phase === "menu" && !character) || d.phase === "end")
           start();
         else if (d.phase === "paused") pause();
@@ -369,6 +437,7 @@ function App() {
       }
       if (
         character &&
+        !camera &&
         ((motion.selection === 0 && e.code === "KeyK") ||
           (motion.selection === 1 && e.code === "KeyJ"))
       )
@@ -478,8 +547,8 @@ function App() {
             <br />
             <button
               onClick={() => {
+                setCharacter(false);
                 setCamera(true);
-                setCharacter(true);
               }}
             >
               Camera zones
@@ -607,6 +676,9 @@ function App() {
                 <p>
                   {d.hits} of {d.left + d.right} strikes landed　·　
                   {d.guards} blocked　·　{d.dodges} evaded
+                  {d.counters > 0 || d.deflections > 0
+                    ? `　·　${d.counters} counters　·　${d.deflections} deflected`
+                    : ""}
                 </p>
                 {d.battlesFought > 0 && (
                   <p>
@@ -632,7 +704,8 @@ function App() {
                     if (paused) pause();
                     else if (end && camera) {
                       d.phase = "menu";
-                      setCharacter(true);
+                      setCamera(true);
+                      setCharacter(false);
                     } else start();
                   }}
                 >
@@ -646,9 +719,12 @@ function App() {
                 </button>
                 <button
                   onClick={() => {
+                    cancelEndSound();
                     setHelp(false);
                     setControllers(false);
                     setCamera(false);
+                    setCharacter(false);
+                    blocking = false;
                     d.phase = "menu";
                     update();
                   }}
@@ -688,7 +764,10 @@ function App() {
       )}
       {debug && (
         <aside>
-          {fps} FPS · {d.phase} · WebGL 2
+          {fps} FPS · {renderStats.calls} draws · {renderStats.triangles} tris ·{" "}
+          {d.phase} · WebGL 2
+          {motion.vision &&
+            ` · OpenVINO ${motion.vision.device} (${motion.vision.inferenceMs} ms · ${motion.vision.fps} FPS · ${motion.vision.precision})`}
         </aside>
       )}
     </>

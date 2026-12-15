@@ -291,7 +291,7 @@ test("both eye positions stay valid during entry, the first wind-up and recovery
   }
 });
 
-import { CameraMotion } from "./src/tracking.ts";
+import { CameraMotion, PatchTracker } from "./src/tracking.ts";
 import { solveArm } from "./src/hands.ts";
 test("IK meets reachable targets and limits extension with fixed segment lengths", () => {
   for (const s of [-1, 1])
@@ -379,7 +379,7 @@ test("lean and duck require a stable neutral patch and release before another ev
 
 import { HandControls, SensorArm } from "./src/controls.ts";
 import { validSample } from "./src/packet.mjs";
-import { motion } from "./src/practice.ts";
+import { advancePractice, motion, practice } from "./src/practice.ts";
 const sample = (
   ms,
   beta = 80,
@@ -560,7 +560,7 @@ test("duel captures player actions and combat outcomes into battle memory", () =
   evader.memory = createEmptyMemory();
   evader.phase = "fight";
   evader.next = 0.001;
-  evader.dodge(-1);
+  evader.dodge(1);
   advance(evader, 1, false);
   assert.deepEqual(evader.actionHistory, ["E"]);
   assert.equal(evader.outcomes.evaded, 1);
@@ -637,4 +637,205 @@ test("relay coalescer preserves the latest monotonic sample during bursts", asyn
     [1, 132],
   ]);
   coalescer.clear();
+});
+
+test("directional evade clips when dodging into enemySide and buffers dodge", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.enemySide = -1;
+  d.next = 0.001;
+  d.dodge(-1);
+  advance(d, 1, false);
+  assert.equal(d.hp, 90);
+  assert.equal(d.dodges, 0);
+  assert.equal(d.outcomes.taken, 1);
+  assert.equal(d.notice, "Clipped");
+
+  d.hurt = 0;
+  d.enemySide = -1;
+  d.next = 0.001;
+  d.dodge(1);
+  advance(d, 1, false);
+  assert.equal(d.hp, 90);
+  assert.equal(d.dodges, 1);
+  assert.equal(d.outcomes.evaded, 1);
+
+  d.attack = 0.05;
+  d.evade = 0;
+  d.dodge(0);
+  assert.equal(d.evade, 0);
+  advance(d, 3, false);
+  assert.ok(d.evade > 0.5);
+  assert.equal(d.direction, 0);
+});
+
+test("practice mode processes buffered strikes and sound queues without ending round", () => {
+  practice.start();
+  practice.phase = "fight";
+  practice.practiceMode = true;
+  practice.strike(-1);
+  practice.attack = 0.05;
+  practice.strike(1);
+  for (let i = 0; i < 4; i++) advancePractice(1 / 60, false);
+  assert.equal(practice.right, 1);
+  assert.equal(practice.enemy, 100);
+  assert.equal(practice.phase, "fight");
+  assert.ok(practice.consumeSounds().includes("swing"));
+
+  const multi = new Duel();
+  multi.phase = "fight";
+  multi.event("Hit", true);
+  multi.strike(-1);
+  assert.deepEqual(multi.consumeSounds(), ["hit", "swing"]);
+  assert.deepEqual(multi.consumeSounds(), []);
+});
+
+test("critically damped SensorArm settles without rebound and solveArm avoids singularities", () => {
+  const arm = new SensorArm();
+  arm.sample(sample(0));
+  for (let i = 1; i <= 8; i++) arm.sample(sample(i * 20, 80, -12));
+  let minZ = Infinity;
+  for (let i = 9; i <= 100; i++) {
+    const pose = arm.sample(sample(i * 20, 80, 0));
+    if (pose && pose.hand.z < minZ) minZ = pose.hand.z;
+  }
+  assert.ok(minZ >= 0.375, `expected minimal rebound below 0.38, got ${minZ}`);
+
+  for (const target of [
+    { x: 0, y: 1, z: 0, roll: 0.2 },
+    { x: 0.68, y: -1, z: -0.32, roll: -0.4 },
+  ]) {
+    const { upper, lower } = solveArm(target, 1);
+    for (const q of [upper, lower]) {
+      assert.ok(
+        [q.x, q.y, q.z, q.w].every(Number.isFinite),
+        "IK quaternion must remain finite",
+      );
+    }
+  }
+});
+
+test("luma-cached PatchTracker locates shifted textured patches accurately", () => {
+  function makeFrame(dx, dy) {
+    const pixels = new Uint8ClampedArray(96 * 60 * 4);
+    for (let p = 0; p < pixels.length; p += 4) {
+      pixels[p] = pixels[p + 1] = pixels[p + 2] = 40;
+      pixels[p + 3] = 255;
+    }
+    for (let y = 10; y < 24; y++)
+      for (let x = 42; x < 54; x++) {
+        const idx = ((y + dy) * 96 + (x + dx)) * 4;
+        const val = 35 + ((y * 97 + x * 41) % 200);
+        pixels[idx] = pixels[idx + 1] = pixels[idx + 2] = val;
+      }
+    return pixels;
+  }
+  const tracker = new PatchTracker(makeFrame(0, 0));
+  assert.equal(tracker.textured, true);
+  const shifted = tracker.locate(makeFrame(-6, 4));
+  assert.equal(shifted.status, "ok");
+  assert.deepEqual(shifted.offset, { x: -6, y: 4 });
+});
+
+import { OpenVinoClient, OpenVinoPoseMapper } from "./src/openvino-client.ts";
+test("OpenVinoPoseMapper calibrates neutral pose, triggers strikes, guard, lean/duck and lost", () => {
+  function pose(overrides = {}) {
+    return {
+      nose: { x: 0.5, y: 0.34, score: 0.9, ...overrides.nose },
+      leftShoulder: { x: 0.4, y: 0.52, score: 0.9, ...overrides.leftShoulder },
+      rightShoulder: { x: 0.6, y: 0.52, score: 0.9, ...overrides.rightShoulder },
+      leftWrist: { x: 0.39, y: 0.72, score: 0.9, ...overrides.leftWrist },
+      rightWrist: { x: 0.61, y: 0.72, score: 0.9, ...overrides.rightWrist },
+    };
+  }
+
+  const mapper = new OpenVinoPoseMapper(true);
+  assert.equal(mapper.read(pose(), 0.9).status, "uncalibrated");
+  assert.equal(
+    mapper.calibrate(pose({ nose: { score: 0.1 } })),
+    false,
+  );
+  assert.equal(mapper.calibrate(pose()), true);
+
+  for (let i = 0; i < 3; i++) mapper.read(pose(), 0.9);
+  assert.equal(mapper.read(pose(), 0.9).action, "ready");
+
+  const leftPunch = pose({ leftWrist: { x: 0.25, y: 0.54, score: 0.9 } });
+  assert.equal(mapper.read(leftPunch, 0.9).action, "wait");
+  assert.equal(mapper.read(leftPunch, 0.9).action, "left");
+  assert.equal(mapper.read(leftPunch, 0.9).action, "wait");
+
+  for (let i = 0; i < 2; i++) mapper.read(pose(), 0.9);
+  const rightPunch = pose({ rightWrist: { x: 0.75, y: 0.54, score: 0.9 } });
+  assert.equal(mapper.read(rightPunch, 0.9).action, "wait");
+  assert.equal(mapper.read(rightPunch, 0.9).action, "right");
+
+  for (let i = 0; i < 2; i++) mapper.read(pose(), 0.9);
+  const guardPose = pose({
+    leftWrist: { x: 0.41, y: 0.49, score: 0.9 },
+    rightWrist: { x: 0.59, y: 0.49, score: 0.9 },
+  });
+  assert.equal(mapper.read(guardPose, 0.9).action, "wait");
+  assert.equal(mapper.read(guardPose, 0.9).action, "guard");
+  const holdDip = pose({
+    leftWrist: { x: 0.41, y: 0.555, score: 0.9 },
+    rightWrist: { x: 0.59, y: 0.555, score: 0.9 },
+  });
+  assert.equal(mapper.read(holdDip, 0.9).action, "guard");
+
+  for (let i = 0; i < 3; i++) mapper.read(pose(), 0.9);
+  for (const [override, expected] of [
+    [{ nose: { x: 0.4, y: 0.34, score: 0.9 } }, "lean left"],
+    [{ nose: { x: 0.6, y: 0.34, score: 0.9 } }, "lean right"],
+    [{ nose: { x: 0.5, y: 0.43, score: 0.9 } }, "duck"],
+  ]) {
+    for (let i = 0; i < 3; i++) mapper.read(pose(), 0.9);
+    const moved = pose(override);
+    assert.equal(mapper.read(moved, 0.9).action, "wait");
+    assert.equal(mapper.read(moved, 0.9).action, expected);
+  }
+
+  assert.equal(mapper.read(pose(), 0.1).status, "degraded");
+  assert.equal(mapper.read(pose(), 0.1).status, "lost");
+});
+
+test("OpenVinoClient notifies unavailable fallback when worker is offline", () => {
+  const prevWs = globalThis.WebSocket;
+  let closedReason = "";
+  class MockWebSocket {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    readyState = 0;
+    onopen = null;
+    onmessage = null;
+    onerror = null;
+    onclose = null;
+    constructor() {
+      queueMicrotask(() => this.onclose?.());
+    }
+    send() {}
+    close() {}
+  }
+  globalThis.WebSocket = MockWebSocket;
+  try {
+    const client = new OpenVinoClient(
+      "ws://127.0.0.1:4194",
+      "INTEL_GPU",
+      {
+        onUnavailable(reason) {
+          closedReason = reason;
+        },
+      },
+      200,
+    );
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        assert.equal(closedReason, "OpenVINO worker offline");
+        client.close();
+        resolve();
+      }, 20);
+    });
+  } finally {
+    globalThis.WebSocket = prevWs;
+  }
 });

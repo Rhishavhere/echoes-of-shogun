@@ -1,60 +1,127 @@
 # Echoes of the Shogun
 
-Open **dist/Shrine-Duel.html** in Edge on a WebGL 2 PC. This file contains the whole game and can be copied to a demo machine. Use F11 for full screen. The default keyboard mode requires no permissions or network.
+**A physics-driven 3D samurai duel powered by local Intel® OpenVINO™ pose tracking, dual-phone IMU motion controls, and an adaptive N-gram Guardian AI — running 100% locally in WebGL 2.**
 
-## Character practice
+<p align="center">
+  <img src="screenshots/01-main-menu.png" alt="Echoes of the Shogun — Main Menu" width="900" />
+</p>
 
-Choose **Character** and select **Left**, **Right** or **Both**. A single phone works independently. J, K and Space allow keyboard practice without a phone. Front, Side and Back view let you inspect the pose. Esc leaves practice.
+---
 
-### Phone motion
+## Why Echoes of the Shogun?
 
-1. Put the PC and phones on the same trusted Wi-Fi. Run `npm run phones` after building. If necessary pass the PC's Wi-Fi IP as the argument after `--`. Open [the PC game](http://127.0.0.1:4193/) and choose **Character**. The phone endpoint uses HTTPS and WSS on port 4192.
-2. For a preconfigured certificate, set PHONE_CERT and PHONE_KEY to paths for a trusted certificate covering the selected IP address and its private key before starting the launcher. Otherwise the launcher generates a local 30-day certificate. If using the local certificate, transfer only the public Shogun-Phone.cer from the printed folder over a trusted channel. Confirm its SHA-256 fingerprint against the launcher output before trusting it on the phone. The demo issuer key is discarded after signing the server certificate. Keep server.key private. Remove the demo trust entry after testing. Changing the IP or rotating the certificate requires updating the phone's trust entry.
-3. Scan either hand's QR code, tap **Enable motion**, allow sensor access and hold still briefly. Hold the phone securely in portrait orientation with the screen facing you at chest height. The game takes that grip as neutral. Recenter if the grip changes. Keep the page visible. Each QR code is single-use and refreshes after two minutes while unpaired.
-4. Move and turn your hand. Orientation sets the direction of the arm. Acceleration adds short displacements relative to neutral. Raise the hand and angle the phone to guard, or make a small forward reach and return to neutral to rearm. The sensor controls the pose continuously, including during attack recovery. Choose **Begin duel** to keep the connected hands active.
-5. After a disconnect, scan a fresh code in Character. Ctrl+C stops the launcher.
+Motion-controlled combat games usually require \$400+ VR headsets or proprietary wearables. **Echoes of the Shogun** turns hardware people already own—a standard laptop webcam or one/two smartphones over local Wi-Fi—into a responsive physical combat and movement-training experience:
 
-The phone sends calibrated-session IDs, timestamps, orientation, acceleration and rotation rate. The PC estimates a bounded wrist target and solves the elbow position. Pure translation gradually decays toward neutral to limit inertial drift. Orientation-only input cannot register acceleration-based reaches. The phone cannot provide sustained absolute hand positions. Full body pose tracking with an open model remains future work.
+- **Zero specialized hardware:** Play with keyboard (`J`/`K`/`Space`/`A`/`D`), dual smartphone motion sensors (`npm run phones`), or webcam pose tracking (`Intel® OpenVINO™` or `Classic Camera Zones`).
+- **Privacy-first edge AI:** Webcam frames and pose landmarks never leave `127.0.0.1`; phone relays bind only to private LAN IPv4 addresses with single-use tokens and local TLS; AI memory persists locally in `localStorage`.
+- **Portable & offline-ready:** `npm run build` bundles the entire WebGL 2 game into a single self-contained `dist/Shrine-Duel.html`.
 
-Palm jabs use a 180 ms forward-impulse window rather than requiring reach and velocity to peak on the same sample. The detector accepts a 50° forward cone, requires 0.62 scene-units/s forward speed and 0.035 units of forward travel, and rearms after 80 ms of low-motion return. These tunings are in `SENSOR_TUNING` in `src/controls.ts`. Arm target easing uses a 30/s response rate; combat strikes are buffered for up to 120 ms while an attack, evade or hit recovery finishes. The phone polls every 16 ms and skips sending when more than 256 bytes are buffered; the relay still caps forwarding at one sample per 10 ms. Two-link arm IK is unchanged.
+---
 
-When a phone lacks linear acceleration, the controller estimates gravity from `accelerationIncludingGravity` only while its orientation is fresh and predicted rotation since that orientation is at most 8°. Otherwise it omits that acceleration sample rather than risk turning rapid palm rotation into a false punch.
+## Gameplay & Adaptive AI
 
-For opt-in phone/relay/game timing diagnostics, set `MOTION_DEBUG=1` in the shell before running `npm run phones` (in PowerShell: `$env:MOTION_DEBUG = "1"`). Build as usual, then start the relay in that same shell; its QR codes enable phone diagnostics, and its game page enables game diagnostics. The relay prints per-hand forwarding, interval, validation and rate-cap summaries every five seconds. The phone browser console prints sensor age, send interval, fallback and skip counts about once a second; the PC browser console prints `[motion:punch]`, `[motion:rearm]`, `[motion:guard]`, `[motion:buffer]`, `[motion:game-input]` and `[motion:render]` events/metrics. Use the phone's remote browser inspector to read its console. Phone and PC monotonic timestamps have different clock origins, so compare their intervals, not their absolute timestamp values; relay handling duration is measured on the PC.
+| Third-Person Duel + First-Person Inset | Live AI Adaptation & Deflection |
+| :---: | :---: |
+| <img src="screenshots/04-combat-third-person-pov.png" alt="Third-person duel with first-person inset" width="440" /> | <img src="screenshots/05-combat-ai-adaptation-deflect.png" alt="Guardian AI anticipates right strike and deflects" width="440" /> |
+| *Over-the-shoulder duel with live `#pov` eye camera and `Incoming` telegraphs.* | *Guardian reads `R→R` (100%), shifts its 3D guard shield, and deflects with sparks.* |
 
-**Enable camera** opens a separate webcam test using changes in two hand zones. Zone comparisons normalize global brightness and contrast shifts against the neutral frame. To test leaning and ducking, fit your face in the oval, enable tracking and calibrate. The head patch reports `ok`, `degraded`, `lost` or `uncalibrated`; recenter or use **Recalibrate now** during a live practice/duel to take a fresh neutral frame. If several cameras are connected, choose the input from **Camera input**. Camera permission, missing-device, busy-device and preview-playback errors have separate guidance.
+| 2D Side View + `F3` WebGL Telemetry | Pause & Camera Mode Controls |
+| :---: | :---: |
+| <img src="screenshots/06-combat-side-view-2d-f3.png" alt="Side view 2D with F3 telemetry" width="440" /> | <img src="screenshots/07-sensei-review-memory.png" alt="Pause and camera controls" width="440" /> |
+| *Toggleable 2D Side View with live FPS, draw calls, and triangle telemetry (`F3`).* | *Switch Third-Person / Side View (2D) or toggle the `#pov` inset mid-duel.* |
 
-## Camera controls
+| Character Practice Studio | How to Play |
+| :---: | :---: |
+| <img src="screenshots/03-character-practice.png" alt="Character practice studio" width="440" /> | <img src="screenshots/02-how-to-play.png" alt="How to play modal" width="440" /> |
+| *Pair left/right phones, test IK reach & guard, and inspect poses from 3 angles.* | *Strike (`J`/`K`), guard (`Space`), evade (`A`/`D`), and counter after blocks.* |
 
-Duels open in third person over the Wanderer's shoulder. The top-right inset shows the same fight from the Wanderer's eyes. It runs without webcam access. Camera Zones adds a separate webcam preview at the lower left.
+### Adaptive Guardian AI (`src/ai-memory.ts`, `src/duel.ts`)
+- **Within-fight N-gram learning:** Tracks 1-, 2-, and 3-action `L`/`R`/`G`/`E` transitions in real time, visibly shifting its 3D guard shield toward your anticipated flank and deflecting predictable combos.
+- **Flank-aware evasion:** Evading *away* from the guardian's `enemySide` (or ducking) avoids damage and opens a **Counter** (`21` dmg vs. `12`), whereas dodging *into* the targeted flank catches a `10`-HP **Clipped** blow.
+- **Cross-fight memory:** Commits round stats and transitions to `localStorage` (`echoes-of-shogun:guardian-memory:v1`) with `0.78` per-battle decay, falling back cleanly to session-only memory if storage is blocked.
 
-Press Esc during combat, select **Third person** or **Side view (2D)**, then Resume. The first-person inset can be switched off independently to save rendering work. Selections last until the game is reloaded.
+---
 
-## Demo sequence
+## Intel® OpenVINO™ Edge Vision Integration
 
-1. Begin Duel. Tap K three times, letting the arm return between strikes. Watch for the guardian's prediction. Try K again to show a deflection when the guardian is ready.
-2. Change to J. Hold Space during Incoming. Strike immediately after a block for a counter. A and D evade. The guardian reads executed strikes and successful defenses, then shifts its predictions as you vary your actions.
-3. Finish the duel. Review the guardian's cross-fight summary with the Sensei. Rematches retain decayed learning rather than clearing it. Esc pauses and F3 toggles diagnostics.
+Echoes of the Shogun includes a local Python **Intel® OpenVINO™** pose worker ([`vision/openvino_worker.py`](vision/openvino_worker.py)) running **MoveNet SinglePose Lightning (FP16 IR)** over loopback WebSocket (`ws://127.0.0.1:4194`).
 
-## Guardian learning
+- **Strict Intel silicon selection:** Inspects `core.get_property(d, "FULL_DEVICE_NAME")` to resolve Intel integrated graphics (`GPU.0`) and Intel CPU (`CPU`), explicitly excluding non-Intel discrete GPUs (`GPU.1`), and restricts `AUTO` to `AUTO:<intel_gpu>,CPU`.
+- **Live backend switching & zero contention:** Switch live in the camera panel between **OpenVINO · Intel GPU**, **OpenVINO · Intel CPU**, and **Classic Camera Zones (JS)**. Selecting OpenVINO stops browser `getUserMedia` so OpenCV owns the webcam exclusively; if the worker is offline, the UI automatically falls back to **Classic Camera Zones (JS)**.
 
-The guardian keeps a bounded live sequence of left/right strikes, successful guards and successful evades. It learns 1-, 2- and 3-action transitions during a fight, blends them with browser-local memory, and uses prior read accuracy to adjust prediction confidence. A sufficiently confident read may deflect a matching strike when cover timing permits; observed guard and evade habits also influence the next attack flank and tempo. Combat outcomes (hit, guarded, deflected, countered, evaded and taken) are committed at the end of a battle, then numeric evidence decays by 0.78 at the next battle while lifetime battle/win/loss totals remain.
+| OpenVINO · Intel GPU (`GPU.0`) | OpenVINO · Intel CPU (`CPU`) |
+| :---: | :---: |
+| <img src="screenshots/08-intel-openvino-gpu.png" alt="OpenVINO Intel GPU pose tracking" width="440" /> | <img src="screenshots/09-intel-openvino-cpu.png" alt="OpenVINO Intel CPU pose tracking" width="440" /> |
+| *`Intel(R) RaptorLake-S Mobile Graphics Controller (iGPU)` — live FP16 inference.* | *`13th Gen Intel(R) Core(TM) i5-13450HX` — live runtime switch without recalibrating.* |
 
-Learning is kept in `localStorage` under `echoes-of-shogun:guardian-memory:v1`. If browser storage is missing or restricted, the duel continues with session-only learning and the review screen says cross-fight memory is unavailable. Prediction and tempo weights/thresholds are grouped in `LEARNING_TUNING` in `src/ai-memory.ts`. During the fight, the anticipated hand includes its read type and confidence; an incoming attack may also briefly show the learned evade flank. F3 displays frame diagnostics, while `MOTION_DEBUG=1` enables the console diagnostics.
-4. For an optional webcam demo, choose Camera Zones from the menu. Allow camera access, stand centered in even light, leave both boxes empty, and calibrate. Check recognition before starting. Enter one box to strike or both to guard. Clear both boxes between moves. During play, hold still with the boxes clear and choose **Recalibrate now** if tracking is lost or the camera exposure/position changes.
+| Classic Camera Zones (JS Fallback) | Measured OpenVINO Benchmark (`vision:bench`) |
+| :---: | :---: |
+| <img src="screenshots/10-classic-camera-zones-fallback.png" alt="Classic Camera Zones JS fallback" width="440" /> | <img src="screenshots/11-intel-openvino-benchmark.png" alt="Intel OpenVINO GPU vs CPU benchmark" width="440" /> |
+| *Exposure-normalized `96×60` pixel-zone & head-patch tracker (`CameraMotion`).* | *20 warmup + 100 timed inferences on `movenet_lightning.xml` (`NHWC`, `i32`).* |
 
-Camera pixels are processed locally. The camera stays on through pause, and stops on exit, round end or Camera Off. Its fixed preview and sampled image use the same center crop to preserve framing. The optional camera diagnostic readout is enabled by F3 or `MOTION_DEBUG=1`; it reports frame interval, patch confidence/status, hand-zone activity and the reason for the last detection/suppression. F3 also retains the game frame-rate overlay. Moving backgrounds, abrupt shadows and clothing similar to the backdrop can still cause errors; recalibrate in steady light with hands clear of both zones.
+### Measured Inference Benchmark (`npm run vision:bench`)
 
-## Development
+Captured on `OpenVINO 2026.5.1` (`movenet_lightning.xml`, FP16-compressed IR):
 
-Use Node 22.14 and npm. On a fresh checkout run `npm install` with network access. In Windows PowerShell use `npm.cmd` if script execution is restricted.
+| Mode | Device | Intel Hardware | Mean Latency | P95 Latency | Throughput |
+| :--- | :--- | :--- | ---: | ---: | ---: |
+| `INTEL_GPU` | `GPU.0` | `Intel(R) RaptorLake-S Mobile Graphics Controller (iGPU)` | **9.48 ms** | **9.68 ms** | **105.5 FPS** |
+| `INTEL_CPU` | `CPU` | `13th Gen Intel(R) Core(TM) i5-13450HX` | **2.36 ms** | **3.44 ms** | **423.9 FPS** |
 
-- `npm run dev` starts the local Vite server. Open the printed localhost URL.
-- `npm test` runs deterministic combat, camera exposure-normalization, head-movement and zone-input tests.
-- `npm run lint` checks Prettier formatting.
-- `npm run build` runs TypeScript checks, builds the browser app and creates the standalone file.
-- `npm start` rebuilds and launches Electron. The launcher prefers the local .runtime/electron.exe if present. Electron launch could not be verified in the restricted development environment. Use the standalone file for the demo.
+- **`INTEL_CPU`** delivers sub-2.5 ms latency (>420 FPS capacity) for single-pose MoveNet inference.
+- **`INTEL_GPU`** sustains >105 FPS (`< 10 ms`) while offloading vision inference to the Intel iGPU.
 
-The current workspace uses cached packages because registry access was unavailable. A clean network install and the physical webcam still need testing on the demo PC.
+---
 
-React manages menus and HUD. Three.js owns the scene directly. Combat advances at 60 fixed steps per second in src/duel.ts. Fighters are original articulated procedural placeholders. Hits use timed close-range actions with a fixed engagement distance. The defender reacts to visible attacks after a delay. Adaptation is rule-based, with occasional openings even against predictable attacks. The review uses round counters. See docs/ for the broader design.
+## Quick Start
+
+### 1. Build & Run the Game
+```powershell
+npm.cmd install
+npm.cmd run build
+npm.cmd run dev
+```
+Or open the standalone bundle **`dist/Shrine-Duel.html`** directly in Microsoft Edge / Chrome (WebGL 2).
+
+### 2. Intel® OpenVINO™ Pose Tracking (Optional)
+Requires Python 3.12+ with packages in [`vision/requirements.txt`](vision/requirements.txt) (`.venv` recommended):
+```powershell
+# Download MoveNet SinglePose Lightning and compile FP16 OpenVINO IR into vision/models/
+npm.cmd run vision:setup
+
+# Run INTEL_GPU vs INTEL_CPU benchmark
+npm.cmd run vision:bench
+
+# Start local OpenVINO pose worker on ws://127.0.0.1:4194
+npm.cmd run vision
+```
+Open **Camera zones** in the game and select **OpenVINO · Intel GPU** or **OpenVINO · Intel CPU**.
+
+### 3. Dual-Phone Motion Controllers (Optional)
+1. Put PC and phones on the same Wi-Fi (or mobile hotspot).
+2. Run `npm.cmd run build` then `npm.cmd run phones` (pass PC Wi-Fi IP as argument if needed, or set `MOTION_DEBUG=1` for timing telemetry).
+3. Open `http://127.0.0.1:4193/` -> **Character**, scan either hand's QR code (after trusting the printed `Shogun-Phone.cer` if using local TLS), tap **Enable motion**, hold upright at chest height, and click **Begin duel**.
+
+---
+
+## Verification & Utility Scripts
+
+| Command | Purpose |
+| :--- | :--- |
+| `npm.cmd test` | Run deterministic combat, AI memory, IK, IMU, camera-zone, and OpenVINO mapper tests (`tests.mjs`) |
+| `npm.cmd run typecheck` | Run strict TypeScript check (`tsc --noEmit`) |
+| `npm.cmd run lint` | Check Prettier formatting across `src`, tests, and Node scripts |
+| `npm.cmd run build` | Typecheck, bundle with Vite, and emit portable `dist/Shrine-Duel.html` |
+| `npm.cmd run screenshots` | Capture all 11 showcase + OpenVINO benchmark PNGs into `screenshots/` |
+| `npm.cmd run vision:setup` | Fetch MoveNet Lightning and export FP16 OpenVINO IR |
+| `npm.cmd run vision:bench` | Benchmark `INTEL_GPU` (`GPU.0`) vs. `INTEL_CPU` (`CPU`) |
+| `npm.cmd run vision` | Start the local OpenVINO pose WebSocket worker (`ws://127.0.0.1:4194`) |
+
+---
+
+## Architecture
+
+- **`src/duel.ts` & `src/ai-memory.ts`** — Fixed `60 Hz` deterministic combat loop, `120 ms` strike/dodge input buffer, directional evade vs. `enemySide`, N-gram + habit adaptation, and `localStorage` persistence.
+- **`src/fighter.ts`, `src/world.ts`, `src/stone.ts`, `src/main.tsx`** — Articulated Three.js fighters with shared geometry/material caches, instanced shrine forest (`MeshLambertMaterial`), dual-camera rendering (`cam` + `#pov` inset), Web Audio synthesis, and `F3` / `MOTION_DEBUG=1` telemetry.
+- **`src/controls.ts`, `src/hands.ts`, `phones.mjs`, `controller.html`** — Critically damped IMU spring-damper (`velocityDamping: 7.8`), `180 ms` punch impulse detector, singularity-free two-link arm IK (`solveArm`), and monotonic `RelayCoalescer`.
+- **`vision/openvino_worker.py`, `src/openvino-client.ts`, `src/camera.tsx`, `src/tracking.ts`, `src/zones.ts`** — Intel® OpenVINO™ MoveNet worker, shoulder-normalized `OpenVinoPoseMapper`, live backend switch, and exposure-normalized `96×60` `CameraMotion` fallback.

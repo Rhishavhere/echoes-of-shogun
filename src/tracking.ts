@@ -1,4 +1,4 @@
-import { difference, width, Zones } from "./zones.ts";
+import { computeLuminance, difference, height, width, Zones } from "./zones.ts";
 
 export type Movement =
   | "ready"
@@ -39,12 +39,6 @@ const PATCH_X = 42,
   BODY_ACTION_FRAMES = 2,
   BODY_CENTER_FRAMES = 3;
 
-function luminance(frame: Uint8ClampedArray, index: number) {
-  return (
-    (54 * frame[index] + 183 * frame[index + 1] + 19 * frame[index + 2]) / 256
-  );
-}
-
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
@@ -59,21 +53,26 @@ interface PatchMatch {
 export class PatchTracker {
   private sample = new Float32Array(PATCH_WIDTH * PATCH_HEIGHT);
   private scores = new Float32Array((SEARCH_X * 2 + 1) * (SEARCH_Y * 2 + 1));
+  private luma = new Float32Array(width * height);
+  private integralSum = new Float64Array((width + 1) * (height + 1));
+  private integralSq = new Float64Array((width + 1) * (height + 1));
   private sampleEnergy = 0;
   readonly textured: boolean;
 
-  constructor(frame: Uint8ClampedArray) {
+  constructor(frame: Uint8ClampedArray, frameLuma?: Float32Array) {
+    if (frameLuma) this.luma.set(frameLuma);
+    else computeLuminance(frame, this.luma);
     let mean = 0,
       index = 0;
     for (let y = PATCH_Y; y < PATCH_Y + PATCH_HEIGHT; y++)
       for (let x = PATCH_X; x < PATCH_X + PATCH_WIDTH; x++)
-        mean += luminance(frame, (y * width + x) * 4);
+        mean += this.luma[y * width + x];
     mean /= this.sample.length;
 
     let variance = 0;
     for (let y = PATCH_Y; y < PATCH_Y + PATCH_HEIGHT; y++)
       for (let x = PATCH_X; x < PATCH_X + PATCH_WIDTH; x++) {
-        const value = luminance(frame, (y * width + x) * 4) - mean;
+        const value = this.luma[y * width + x] - mean;
         this.sample[index++] = value;
         variance += value * value;
       }
@@ -81,7 +80,7 @@ export class PatchTracker {
     this.textured = variance / this.sample.length >= PATCH_MIN_VARIANCE;
   }
 
-  locate(frame: Uint8ClampedArray): PatchMatch {
+  locate(frame: Uint8ClampedArray, frameLuma?: Float32Array): PatchMatch {
     if (!this.textured)
       return {
         offset: null,
@@ -90,27 +89,55 @@ export class PatchTracker {
         reason: "patch-low-texture",
       };
 
+    const luma = frameLuma ?? computeLuminance(frame, this.luma);
+    const stride = width + 1;
+    for (let y = 1; y <= height; y++) {
+      let rowSum = 0,
+        rowSq = 0;
+      const srcRow = (y - 1) * width;
+      const dstRow = y * stride;
+      const prevRow = (y - 1) * stride;
+      for (let x = 1; x <= width; x++) {
+        const v = luma[srcRow + x - 1];
+        rowSum += v;
+        rowSq += v * v;
+        this.integralSum[dstRow + x] = this.integralSum[prevRow + x] + rowSum;
+        this.integralSq[dstRow + x] = this.integralSq[prevRow + x] + rowSq;
+      }
+    }
+
+    const count = this.sample.length;
     let best = -1,
       bx = 0,
       by = 0,
       index = 0;
-    for (let y = -SEARCH_Y; y <= SEARCH_Y; y++)
+    for (let y = -SEARCH_Y; y <= SEARCH_Y; y++) {
+      const y0 = PATCH_Y + y,
+        y1 = y0 + PATCH_HEIGHT;
+      const row0 = y0 * stride,
+        row1 = y1 * stride;
       for (let x = -SEARCH_X; x <= SEARCH_X; x++) {
-        let sum = 0,
-          squared = 0,
-          cross = 0,
+        const x0 = PATCH_X + x,
+          x1 = x0 + PATCH_WIDTH;
+        const sum =
+          this.integralSum[row1 + x1] -
+          this.integralSum[row0 + x1] -
+          this.integralSum[row1 + x0] +
+          this.integralSum[row0 + x0];
+        const squared =
+          this.integralSq[row1 + x1] -
+          this.integralSq[row0 + x1] -
+          this.integralSq[row1 + x0] +
+          this.integralSq[row0 + x0];
+        let cross = 0,
           sampleIndex = 0;
-        for (let row = PATCH_Y; row < PATCH_Y + PATCH_HEIGHT; row++) {
-          let pixel = ((row + y) * width + PATCH_X + x) * 4;
-          for (let col = 0; col < PATCH_WIDTH; col++, pixel += 4) {
-            const value = luminance(frame, pixel);
-            sum += value;
-            squared += value * value;
-            cross += value * this.sample[sampleIndex++];
+        for (let row = y0; row < y1; row++) {
+          let pixel = row * width + x0;
+          for (let col = 0; col < PATCH_WIDTH; col++, pixel++) {
+            cross += luma[pixel] * this.sample[sampleIndex++];
           }
         }
-        const count = this.sample.length,
-          energy = Math.max(0, squared - (sum * sum) / count),
+        const energy = Math.max(0, squared - (sum * sum) / count),
           correlation =
             energy > 0 ? cross / Math.sqrt(this.sampleEnergy * energy) : -1;
         this.scores[index++] = correlation;
@@ -120,6 +147,7 @@ export class PatchTracker {
           by = y;
         }
       }
+    }
 
     let distant = -1;
     index = 0;
@@ -159,6 +187,8 @@ export class CameraMotion {
   private zones = new Zones();
   private patch: PatchTracker;
   private neutral: Uint8ClampedArray;
+  private neutralLuma: Float32Array;
+  private frameLuma: Float32Array = new Float32Array(width * height);
   private body: boolean;
   private armed = false;
   private center = 0;
@@ -167,7 +197,8 @@ export class CameraMotion {
 
   constructor(neutral: Uint8ClampedArray, body = true) {
     this.neutral = new Uint8ClampedArray(neutral);
-    this.patch = new PatchTracker(this.neutral);
+    this.neutralLuma = computeLuminance(this.neutral);
+    this.patch = new PatchTracker(this.neutral, this.neutralLuma);
     this.body = body;
   }
 
@@ -181,14 +212,16 @@ export class CameraMotion {
 
   recalibrate(frame: Uint8ClampedArray, body = this.body) {
     this.neutral = new Uint8ClampedArray(frame);
-    this.patch = new PatchTracker(this.neutral);
+    computeLuminance(this.neutral, this.neutralLuma);
+    this.patch = new PatchTracker(this.neutral, this.neutralLuma);
     this.body = body;
     this.reset();
   }
 
   read(frame: Uint8ClampedArray): CameraReading {
+    computeLuminance(frame, this.frameLuma);
     const match = this.body
-        ? this.patch.locate(frame)
+        ? this.patch.locate(frame, this.frameLuma)
         : {
             offset: { x: 0, y: 0 },
             status: "ok" as const,
@@ -196,7 +229,12 @@ export class CameraMotion {
             reason: "head-tracking-disabled",
           },
       offset = match.offset ?? { x: 0, y: 0 },
-      [left, right] = difference(frame, this.neutral);
+      [left, right] = difference(
+        frame,
+        this.neutral,
+        this.frameLuma,
+        this.neutralLuma,
+      );
     if (!match.offset) {
       this.reset();
       return {
@@ -226,7 +264,6 @@ export class CameraMotion {
       (Math.abs(x) > BODY_MOTION_DEADZONE || Math.abs(y) > BODY_MOTION_DEADZONE)
     ) {
       this.center = 0;
-      this.zones = new Zones();
       const candidate =
         y >= BODY_DUCK_THRESHOLD
           ? "duck"
@@ -235,6 +272,12 @@ export class CameraMotion {
             : x >= BODY_LEAN_THRESHOLD
               ? "lean right"
               : "wait";
+      if (candidate !== "wait") {
+        this.zones = new Zones();
+      } else {
+        this.zones.intent = "";
+        this.zones.frames = 0;
+      }
       if (candidate !== this.candidate) {
         this.frames = 0;
         this.candidate = candidate;

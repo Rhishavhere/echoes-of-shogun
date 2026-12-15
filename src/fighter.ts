@@ -37,6 +37,18 @@ export function fighter(
     skin = "#bf7851",
     belt = rival ? "#d38d31" : "#a72817",
     hair = "#100f19";
+  const ovalGeo = new T.DodecahedronGeometry();
+  const boxGeo = new T.BoxGeometry(1, 1, 1);
+  const cylinderCache = new Map<string, T.CylinderGeometry>();
+  const materialCache = new Map<string, T.MeshStandardMaterial>();
+  function material(c: string) {
+    let m = materialCache.get(c);
+    if (!m) {
+      m = new T.MeshStandardMaterial({ color: c, flatShading: true });
+      materialCache.set(c, m);
+    }
+    return m;
+  }
   function add(
     g: T.Object3D,
     geo: T.BufferGeometry,
@@ -45,12 +57,23 @@ export function fighter(
     y: number,
     z: number,
   ) {
-    const m = new T.Mesh(
-      geo,
-      new T.MeshStandardMaterial({ color: c, flatShading: true }),
-    );
+    const m = new T.Mesh(geo, material(c));
     m.position.set(x, y, z);
     g.add(m);
+    return m;
+  }
+  function box(
+    g: T.Object3D,
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+  ) {
+    const m = add(g, boxGeo, c, x, y, z);
+    m.scale.set(w, h, d);
     return m;
   }
   function oval(
@@ -63,7 +86,7 @@ export function fighter(
     h: number,
     d: number,
   ) {
-    const m = add(g, new T.DodecahedronGeometry(), c, x, y, z);
+    const m = add(g, ovalGeo, c, x, y, z);
     m.scale.set(w, h, d);
     return m;
   }
@@ -76,7 +99,13 @@ export function fighter(
     bottom: number,
     depth = 1,
   ) {
-    const m = add(g, new T.CylinderGeometry(top, bottom, h, 10), c, 0, y, 0);
+    const key = `${top.toFixed(4)}:${bottom.toFixed(4)}:${h.toFixed(4)}`;
+    let geo = cylinderCache.get(key);
+    if (!geo) {
+      geo = new T.CylinderGeometry(top, bottom, h, 10);
+      cylinderCache.set(key, geo);
+    }
+    const m = add(g, geo, c, 0, y, 0);
     m.scale.z = depth;
     return m;
   }
@@ -178,8 +207,8 @@ export function fighter(
     const end = group(body, s * 0.054, 0.13, -0.19);
     end.rotation.z = s * 0.32;
     end.rotation.x = 0.22;
-    add(end, new T.BoxGeometry(0.067, 0.29, 0.024), belt, 0, -0.13, 0);
-    add(end, new T.BoxGeometry(0.07, 0.011, 0.027), "#ffd089", 0, -0.25, 0);
+    box(end, belt, 0, -0.13, 0, 0.067, 0.29, 0.024);
+    box(end, "#ffd089", 0, -0.25, 0, 0.07, 0.011, 0.027);
     oval(body, belt, s * 0.048, 0.136, -0.19, 0.071, 0.055, 0.066);
   }
   const tails = [0, 1].map((i) => {
@@ -187,13 +216,15 @@ export function fighter(
     let joint = base;
     return Array.from({ length: 12 }, (_, j) => {
       joint = group(joint, 0, 0, j ? -0.087 : 0);
-      add(
+      box(
         joint,
-        new T.BoxGeometry(0.123 - j * 0.004, 0.018, 0.104),
         i ? "#ff391a" : "#ae1917",
         0,
         0,
         -0.05,
+        0.123 - j * 0.004,
+        0.018,
+        0.104,
       );
       return joint;
     });
@@ -285,6 +316,18 @@ export function fighter(
   return {
     root,
     head,
+    reset() {
+      advance = 0;
+      lean = 0;
+      drop = 0;
+      for (const state of smooth) {
+        state.weight = 0;
+        state.target.x = 0;
+        state.target.y = -0.13;
+        state.target.z = 0.39;
+        state.target.roll = 0;
+      }
+    },
     animate(
       t: number,
       d: Duel,
@@ -302,7 +345,7 @@ export function fighter(
       drop += ((control?.drop ?? 0) - drop) * blend;
       // Follow measured reach independently of the combat cooldown.
       const reach = control?.free
-        ? Math.max(...control.hands.map((h) => h?.z ?? 0))
+        ? Math.max(control.hands[0]?.z ?? 0, control.hands[1]?.z ?? 0)
         : 0;
       advance += (T.MathUtils.smoothstep(reach, 0.46, 0.68) - advance) * blend;
       const playerStrike =
@@ -322,10 +365,6 @@ export function fighter(
         ? Math.max(
             0,
             1 - Math.abs(d.next - 0.008) / 0.22,
-            d.beat > 0 && d.next > 1.1
-              ? 1 -
-                  Math.min(1, Math.max(0, (1.6 - (d.next - 0.3)) / 0.28)) * 0
-              : 0,
             d.beat > 0 && d.next > 1.0 && d.fade > 0.35
               ? (d.fade - 0.35) / 0.28
               : 0,
@@ -339,21 +378,37 @@ export function fighter(
         : Math.sin((Math.max(0, d.evade) * Math.PI) / 0.68);
       const hit = Math.max(0, rival ? d.recoil : d.hurt);
       const side = rival ? d.enemySide : -d.side;
+      const readBrace =
+        rival &&
+        d.phase === "fight" &&
+        d.anticipatedSide !== 0 &&
+        strike < 0.15 &&
+        hit <= 0;
       const guard = rival
         ? (!!d.cover && d.attack < 0.48) ||
           (d.notice === "Deflected" && d.fade > 0.25)
         : d.guard && !control?.free;
       const anyGuard = rival ? guard : d.guard;
-      shield.visible = mix > 0.5 && (anyGuard || (rival && d.notice === "Deflected" && d.fade > 0.25) || (!rival && d.notice === "Guarded" && d.fade > 0.25));
+      const blockFlash =
+        (rival && d.notice === "Deflected" && d.fade > 0.25) ||
+        (!rival && d.notice === "Guarded" && d.fade > 0.25);
+      shield.visible = mix > 0.5 && (anyGuard || blockFlash || readBrace);
       if (shield.visible) {
-        const blockFlash =
-          (rival && d.notice === "Deflected" && d.fade > 0.25) ||
-          (!rival && d.notice === "Guarded" && d.fade > 0.25);
-        const shieldScale = blockFlash ? 1.18 : 1 + 0.04 * Math.sin(t * 8);
+        shield.position.x =
+          rival && d.anticipatedSide !== 0
+            ? -d.anticipatedSide * 0.14
+            : 0;
+        const shieldScale = blockFlash
+          ? 1.18
+          : readBrace && !anyGuard
+            ? 0.92 + 0.04 * Math.sin(t * 7)
+            : 1 + 0.04 * Math.sin(t * 8);
         shield.scale.setScalar(shieldScale);
         (shield.material as T.MeshBasicMaterial).opacity = blockFlash
           ? 0.92
-          : 0.55;
+          : anyGuard
+            ? 0.55
+            : 0.32;
       }
       root.position.set(
         (rival ? 1 : -1) *
@@ -370,6 +425,10 @@ export function fighter(
         (anyGuard ? 0.065 : 0) -
         Math.max(0.19 * drop, (d.direction === 0 ? 0.28 : 0.18) * slip);
       const isRightCross = side === -1;
+      const coilScale =
+        rival && d.enemyReadReason !== "alternating" ? 0.72 : 0.55;
+      const readYaw =
+        readBrace && !anyGuard ? d.anticipatedSide * 0.14 : 0;
       body.rotation.set(
         0.08 +
           (anyGuard ? 0.14 : 0) +
@@ -378,27 +437,35 @@ export function fighter(
           advance * 0.14 -
           hit * 1.85 -
           wind * 0.28,
-        -side * strike * (isRightCross ? 0.46 : 0.34) + side * wind * 0.55,
+        -side * strike * (isRightCross ? 0.46 : 0.34) +
+          side * wind * coilScale +
+          readYaw,
         0.02 * Math.sin(t * 2) + slip * d.direction * 0.18 + lean * 0.25,
       );
       arms.forEach(({ arm, fore, s }, index) => {
         const reach = side === s ? strike : 0;
         const chamber = side === s ? wind : 0;
+        const braceArm =
+          readBrace && s === -d.anticipatedSide ? 0.38 : 0;
         const offGuard = guard || (side !== s && strike > 0.1);
         arm.rotation.set(
           -0.19 -
             mix * 0.44 -
             reach * (isRightCross ? 1.02 : 1.12) -
-            (offGuard ? 0.68 : 0) +
+            (offGuard ? 0.68 : braceArm) +
             chamber * 0.72,
           reach * s * (isRightCross ? 0.22 : 0.06),
-          s * (0.23 - 0.33 * mix - 0.26 * reach - (offGuard ? 0.28 : 0)),
+          s *
+            (0.23 -
+              0.33 * mix -
+              0.26 * reach -
+              (offGuard ? 0.28 : braceArm * 0.4)),
         );
         fore.rotation.x =
           -0.23 -
           mix * 1.35 +
           reach * 1.56 -
-          (offGuard ? 0.46 : 0) -
+          (offGuard ? 0.46 : braceArm * 0.6) -
           chamber * 0.35;
         const tracked = control?.hands[s === 1 ? 0 : 1],
           state = smooth[index];

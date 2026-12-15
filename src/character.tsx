@@ -137,7 +137,12 @@ export function Character({
               diagnostics.maxPhoneInterval[i] = 0;
             }
           }
-          if (actor.current.phase === "fight") input(i, values);
+          if (
+            actor.current.phase === "fight" ||
+            actor.current.phase === "intro" ||
+            actor.current.phase === "paused"
+          )
+            input(i, values);
           else if (diagnostics) diagnostics.phaseSkips[i]++;
         } else if (connected || typeof code === "string") {
           input(i, null);
