@@ -175,3 +175,44 @@
     margin-top: 1vh;
   }
 }
+
+.exit-prompt {
+  background: linear-gradient(135deg, #10212b, #050d16);
+  border: 1px solid #d5ab6e9e;
+  box-shadow: 0 18px 80px #0009;
+  padding: clamp(28px, 4vw, 70px);
+  color: #fff1d8;
+  text-align: center;
+}
+.exit-prompt::backdrop {
+  background: #02080fb8;
+  backdrop-filter: blur(5px);
+}
+.exit-prompt small {
+  color: #efc282;
+  letter-spacing: 0.23em;
+}
+.exit-prompt h2 {
+  font:
+    normal clamp(36px, 4vw, 76px) Georgia,
+    serif;
+  margin: 0.35em 0 0.8em;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.exit-prompt div {
+  display: flex;
+  gap: 1.2vw;
+}
+.exit-prompt button {
+  width: clamp(140px, 13vw, 260px);
+  margin: 0;
+}
+.exit-prompt button:first-child {
+  border: 1px solid #e1ae6c77;
+}
+.exit-prompt button:focus-visible {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 0.45em;
+}

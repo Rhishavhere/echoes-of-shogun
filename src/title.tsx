@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { settings } from "./settings";
 import { chapters } from "./road";
 import "./title.css";
@@ -28,6 +28,8 @@ export function Title({
   options: () => void;
 }) {
   const nav = useRef<HTMLElement>(null);
+  const exit = useRef<HTMLDialogElement>(null);
+  const [manualClose, setManualClose] = useState(false);
   const index = settings.checkpoint;
   const entries = [
     ...(index
@@ -46,6 +48,26 @@ export function Title({
   ] as const;
   useEffect(() => {
     function move(e: KeyboardEvent) {
+      const prompt = exit.current!;
+      if (e.code === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.repeat) return;
+        if (prompt.open) prompt.close();
+        else prompt.showModal();
+        return;
+      }
+      if (prompt.open) {
+        e.stopImmediatePropagation();
+        if (
+          ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.code)
+        ) {
+          e.preventDefault();
+          const [cancel, confirm] = prompt.querySelectorAll("button");
+          (document.activeElement === cancel ? confirm : cancel).focus();
+        }
+        return;
+      }
       if (!["ArrowUp", "ArrowDown"].includes(e.key)) return;
       const buttons = Array.from(nav.current!.querySelectorAll("button"));
       const active = buttons.indexOf(
@@ -59,52 +81,79 @@ export function Title({
       e.preventDefault();
       buttons[next].focus();
     }
-    window.addEventListener("keydown", move);
-    return () => window.removeEventListener("keydown", move);
+    window.addEventListener("keydown", move, true);
+    return () => window.removeEventListener("keydown", move, true);
   }, []);
   return (
-    <main className="title-screen">
-      <div className="mon">
-        <svg viewBox="0 0 80 80" aria-hidden="true">
-          <circle cx="40" cy="40" r="37" />
-          <circle cx="40" cy="40" r="32" />
-          {[0, 72, 144, 216, 288].map((a) => (
-            <path
-              key={a}
-              transform={"rotate(" + a + " 40 40)"}
-              d="M40 36Q20 19 40 12Q60 19 40 36M40 30V19"
-            />
+    <>
+      {" "}
+      <main className="title-screen">
+        <div className="mon">
+          <svg viewBox="0 0 80 80" aria-hidden="true">
+            <circle cx="40" cy="40" r="37" />
+            <circle cx="40" cy="40" r="32" />
+            {[0, 72, 144, 216, 288].map((a) => (
+              <path
+                key={a}
+                transform={"rotate(" + a + " 40 40)"}
+                d="M40 36Q20 19 40 12Q60 19 40 36M40 30V19"
+              />
+            ))}
+          </svg>
+        </div>
+        <h1>
+          Echoes<span>of the</span>Shogun
+        </h1>
+        <nav ref={nav} aria-label="Main menu">
+          {entries.map(({ icon, name, run }) => (
+            <button
+              key={icon}
+              title={
+                run === show
+                  ? "Shift-click for Classic showcase"
+                  : icon === "resume"
+                    ? chapters[index].title
+                    : undefined
+              }
+              onClick={run}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d={paths[icon]} />
+              </svg>
+              {name}
+            </button>
           ))}
-        </svg>
-      </div>
-      <h1>
-        Echoes<span>of the</span>Shogun
-      </h1>
-      <nav ref={nav} aria-label="Main menu">
-        {entries.map(({ icon, name, run }) => (
+        </nav>
+        <div className="utilities">
+          <button onClick={options}>Settings</button>
+          <i />
+          <button onClick={help}>How to play</button>
+        </div>
+      </main>
+      <dialog
+        ref={exit}
+        className="exit-prompt"
+        aria-labelledby="exit-title"
+        onClose={() => setManualClose(false)}
+      >
+        <small>Echoes of the Shogun</small>
+        <h2 id="exit-title">Exit game?</h2>
+        {manualClose && (
+          <p role="status">Close this browser tab to leave the game.</p>
+        )}
+        <div>
+          <button onClick={() => exit.current?.close()}>Cancel</button>
           <button
-            key={icon}
-            title={
-              run === show
-                ? "Shift-click for Classic showcase"
-                : icon === "resume"
-                  ? chapters[index].title
-                  : undefined
-            }
-            onClick={run}
+            className="brush"
+            onClick={() => {
+              window.close();
+              setManualClose(true);
+            }}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d={paths[icon]} />
-            </svg>
-            {name}
+            Exit game
           </button>
-        ))}
-      </nav>
-      <div className="utilities">
-        <button onClick={options}>Settings</button>
-        <i />
-        <button onClick={help}>How to play</button>
-      </div>
-    </main>
+        </div>
+      </dialog>
+    </>
   );
 }
