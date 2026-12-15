@@ -880,7 +880,7 @@ function App() {
               <small>Reads your {d.enemyReadReason}</small>
             )}
           </div>
-          <div className="keys">
+          <div className="keys fight-hints">
             {motion.free ? (
               <>
                 Reach to strike · Raise hand to guard · Lean or dip with

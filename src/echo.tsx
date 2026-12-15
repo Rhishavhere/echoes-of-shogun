@@ -49,7 +49,8 @@ export function Echo({ d }: { d: Duel }) {
         return (
           s.connected && (
             <div key={i}>
-              IMU {i ? "R" : "L"}　
+              IMU {i ? "R" : "L"}
+              {" · "}
               {live
                 ? s.times.filter((t) => now - t < 1000).length + " Hz"
                 : "Idle"}
@@ -67,7 +68,7 @@ export function Echo({ d }: { d: Duel }) {
               Math.round(vision.inferenceMs) +
               " ms"
             : "Camera"}
-          　
+          {" · "}
           {now - motion.poseAt < 700
             ? Math.round(motion.confidence * 100) + "%"
             : "–"}
@@ -76,13 +77,17 @@ export function Echo({ d }: { d: Duel }) {
       {d.phase === "fight" && (
         <>
           <div>
-            {last
-              ? actions[last] + "　" + d.actionHistory.slice(-7).join(" ")
-              : "Awaiting input"}
+            {d.evade > 0
+              ? "Evade"
+              : d.guard
+                ? "Guard"
+                : last
+                  ? actions[last] + "　" + d.actionHistory.slice(-7).join(" ")
+                  : "Awaiting input"}
             {d.chain > 1 && d.time - d.lastHit < 1.45 ? "　×" + d.chain : ""}
           </div>
           <div>
-            AI ·
+            AI{" · "}
             {pred.side
               ? (pred.side === 1 ? "R " : "L ") +
                 Math.round(pred.confidence * 100) +

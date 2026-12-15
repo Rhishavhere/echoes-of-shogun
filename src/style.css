@@ -756,6 +756,9 @@ article p {
   gap: 10px;
 }
 .echo svg {
+  width: 80px;
+  height: 16px;
+  margin: 0;
   position: static;
   filter: drop-shadow(0 1px 2px #000);
 }
@@ -870,6 +873,9 @@ article hr {
 }
 
 #overture svg {
+  width: 94px;
+  height: 94px;
+  margin: 0;
   fill: none;
   stroke: currentColor;
   animation: crestIn 1.3s ease-out both;
@@ -919,5 +925,18 @@ article hr {
   main,
   .challenge {
     animation: none;
+  }
+}
+
+.fight-hints {
+  animation: quiet 9s forwards;
+}
+@keyframes quiet {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.22;
   }
 }
