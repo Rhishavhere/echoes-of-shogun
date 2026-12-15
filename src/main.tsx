@@ -1,3 +1,4 @@
+import { Options, Showcase, Lesson } from "./panels";
 import { Echo, Review } from "./echo";
 import { save, settings } from "./settings";
 import { road } from "./road";
@@ -31,7 +32,7 @@ function tone(f: number, to: number, length: number, vol = 0.16) {
     now = a.currentTime;
   o.frequency.setValueAtTime(f, now);
   o.frequency.exponentialRampToValueAtTime(to, now + length);
-  g.gain.setValueAtTime(vol, now);
+  g.gain.setValueAtTime(Math.max(0.00001, vol * settings.volume), now);
   g.gain.exponentialRampToValueAtTime(0.0001, now + length);
   o.connect(g).connect(a.destination);
   o.start();
@@ -64,6 +65,7 @@ let traveling = false;
 function journey(index = 0) {
   start();
   road.begin(index);
+  save({ checkpoint: index });
   d.phase = "travel";
   tone(220, 219, 4, 0.21);
 }
@@ -113,7 +115,11 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     player = fighter(arena, false, shadow),
     guardian = fighter(arena, true, shadow);
   function resize() {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.setPixelRatio(
+      settings.quality === "Performance"
+        ? Math.min(1, 1100 / innerWidth)
+        : Math.min(devicePixelRatio, settings.quality === "High" ? 2 : 1.35),
+    );
     renderer.setSize(innerWidth, innerHeight);
     rect = inset.getBoundingClientRect();
     cam.aspect = innerWidth / innerHeight;
@@ -207,6 +213,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       }
     }
     if (prevPhase !== "end" && d.phase === "end") {
+      if (road.active && d.hp) save({ checkpoint: (road.index + 1) % 3 });
       if (road.active && road.index === 2 && d.hp) {
         tone(147, 146, 6, 0.36);
         tone(293, 294, 5, 0.22);
@@ -278,7 +285,8 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     const follow = view.side ? 0 : mix;
     const slide = player.root.position.z * mix * mix;
     const push = player.root.position.x + 0.82;
-    const shake = d.phase === "fight" ? Math.max(d.impact, 0) * 0.21 : 0;
+    const shake =
+      settings.shake && d.phase === "fight" ? Math.max(d.impact, 0) * 0.21 : 0;
     cam.position.set(
       (-1.89 + 0.045 * Math.sin(elapsed * 0.47)) * (1 - mix) +
         shake * Math.sin(now) +
@@ -431,6 +439,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       d.readReason,
       d.enemyReadReason,
       d.memoryPersistent,
+      d.phaseCue > 0,
       d.fade > 0 ? d.notice : "",
       d.next < 0.67,
       d.guard,
@@ -481,6 +490,9 @@ function App() {
   const [storySetup, setStorySetup] = useState<"choice" | "motion" | null>(
     null,
   );
+  const [panel, open] = useState<"Settings" | "AI showcase" | null>(null);
+  const [lesson, train] = useState(false);
+  const [chapter, select] = useState(0);
   function chooseControls() {
     setStorySetup("choice");
   }
@@ -496,9 +508,12 @@ function App() {
     setStorySetup(null);
     setCharacter(false);
     setControllers(true);
-    journey();
+    if (chapter === 0) train(true);
+    else journey(chapter);
   }
   function leave() {
+    train(false);
+    select(0);
     setStorySetup(null);
     setControllers(false);
     setCharacter(false);
@@ -512,8 +527,8 @@ function App() {
     [error, setError] = useState(false);
   const phase = d.phase;
   useEffect(() => {
-    motion.practice = (character || camera) && phase === "menu";
-  }, [character, camera, phase]);
+    motion.practice = (character || camera || lesson) && phase === "menu";
+  }, [character, camera, phase, lesson]);
   useEffect(() => {
     debugOverlay = debug;
   }, [debug]);
@@ -546,6 +561,14 @@ function App() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.repeat || error) return;
+      if (panel) {
+        if (e.code === "Escape") open(null);
+        return;
+      }
+      if (lesson && e.code === "Escape") {
+        leave();
+        return;
+      }
       if (d.phase === "travel") {
         if (e.code === "Enter" || e.code === "Space") {
           road.clock = Math.max(road.clock, 6);
@@ -572,10 +595,18 @@ function App() {
         else pause();
         return;
       }
-      if (help || storySetup === "choice" || (camera && d.phase === "menu"))
+      if (
+        help ||
+        storySetup === "choice" ||
+        (camera && !lesson && d.phase === "menu")
+      )
         return;
-      const actor = character && d.phase === "menu" ? practice : d;
-      if (e.code === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+      const actor = (character || lesson) && d.phase === "menu" ? practice : d;
+      if (
+        !lesson &&
+        e.code === "Enter" &&
+        !(e.target instanceof HTMLButtonElement)
+      ) {
         if (d.phase === "end" && (!road.active || road.fall >= 1.6)) {
           if (road.active && d.hp && road.index === 2) leave();
           proceed();
@@ -613,7 +644,7 @@ function App() {
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", up);
     };
-  }, [help, camera, error, character, storySetup, controllers]);
+  }, [help, camera, error, character, storySetup, controllers, panel, lesson]);
   const menu = d.phase === "menu",
     end = d.phase === "end" && (!road.active || road.fall >= 1.6),
     paused = d.phase === "paused";
@@ -677,7 +708,7 @@ function App() {
         <ControlChoice
           keyboard={() => {
             setStorySetup(null);
-            journey();
+            journey(chapter);
           }}
           motion={() => {
             setStorySetup("motion");
@@ -705,7 +736,7 @@ function App() {
       {((character && menu) || controllers) && (
         <Character
           game={menu ? practice : d}
-          setup={menu && !camera}
+          setup={menu && !camera && !lesson}
           story={storySetup === "motion"}
           close={backFromSetup}
           webcam={() => {
@@ -723,7 +754,7 @@ function App() {
         >
           <Camera
             game={menu ? practice : d}
-            setup={menu}
+            setup={menu && !lesson}
             debug={debug}
             story={storySetup === "motion"}
             begin={beginWithMotion}
@@ -734,7 +765,7 @@ function App() {
           />
         </div>
       )}
-      {menu && !camera && !character && !storySetup && (
+      {menu && !panel && !lesson && !camera && !character && !storySetup && (
         <main>
           <div className="crest">
             <svg viewBox="0 0 80 80">
@@ -753,7 +784,23 @@ function App() {
             Echoes<span>of the</span>Shogun
           </h1>
           <div className="choices">
-            <button className="brush" onClick={chooseControls}>
+            {settings.checkpoint > 0 && (
+              <button
+                onClick={() => {
+                  select(settings.checkpoint);
+                  chooseControls();
+                }}
+              >
+                Continue · Chapter {settings.checkpoint + 1}
+              </button>
+            )}
+            <button
+              className="brush"
+              onClick={() => {
+                select(0);
+                chooseControls();
+              }}
+            >
               Begin story　⟶
             </button>
             <button onClick={() => setCharacter(true)}>
@@ -761,6 +808,8 @@ function App() {
             </button>
             <br />
             <button onClick={start}>Quick duel</button>
+            <button onClick={() => open("AI showcase")}>AI showcase</button>
+            <button onClick={() => open("Settings")}>Settings</button>
             <button onClick={() => setHelp(true)}>How to play</button>
           </div>
         </main>
@@ -820,6 +869,36 @@ function App() {
       {phase === "fight" && d.phaseCue > 0 && (
         <div className="surge">Second wind　·　The Marshal accelerates</div>
       )}
+      {lesson && (
+        <Lesson
+          camera={camera}
+          begin={() => {
+            train(false);
+            journey(chapter);
+          }}
+        />
+      )}
+      {panel && (
+        <section>
+          <article>
+            <h2>{panel}</h2>
+            {panel === "Settings" ? (
+              <Options change={update} />
+            ) : (
+              <Showcase
+                camera={() => {
+                  open(null);
+                  setCharacter(true);
+                  setCamera(true);
+                }}
+              />
+            )}
+            <button className="brush" onClick={() => open(null)}>
+              Back
+            </button>
+          </article>
+        </section>
+      )}
       {(paused || end || help || error) && (
         <section>
           <article>
@@ -873,6 +952,7 @@ function App() {
                 >
                   First-person inset · {view.inset ? "On" : "Off"}
                 </button>
+                <Options change={update} />
               </div>
             )}
             {error ? (
@@ -969,32 +1049,38 @@ function App() {
           </article>
         </section>
       )}
-      {menu && !camera && !character && !help && !storySetup && (
-        <footer>
-          <span>◆　 Shrine forest</span>
-          <button
-            aria-label="Toggle sound"
-            onClick={() => {
-              enable();
-              muted = !muted;
-              tone(450, 440, 0.5);
-              update();
-            }}
-          >
-            <svg viewBox="0 0 24 24">
-              <path d="M3 9H7L12 5V19L7 15H3Z" />
-              <path
-                d={
-                  muted
-                    ? "M16 9L22 15M22 9L16 15"
-                    : "M16 8Q20 12 16 16 M19 5Q26 12 19 19"
-                }
-              />
-            </svg>
-            Sound {muted ? "off" : "on"}
-          </button>
-        </footer>
-      )}
+      {menu &&
+        !panel &&
+        !lesson &&
+        !camera &&
+        !character &&
+        !help &&
+        !storySetup && (
+          <footer>
+            <span>◆　 Shrine forest</span>
+            <button
+              aria-label="Toggle sound"
+              onClick={() => {
+                enable();
+                muted = !muted;
+                tone(450, 440, 0.5);
+                update();
+              }}
+            >
+              <svg viewBox="0 0 24 24">
+                <path d="M3 9H7L12 5V19L7 15H3Z" />
+                <path
+                  d={
+                    muted
+                      ? "M16 9L22 15M22 9L16 15"
+                      : "M16 8Q20 12 16 16 M19 5Q26 12 19 19"
+                  }
+                />
+              </svg>
+              Sound {muted ? "off" : "on"}
+            </button>
+          </footer>
+        )}
       {debug && (
         <aside>
           {fps} FPS · {renderStats.calls} draws · {renderStats.triangles} tris ·{" "}

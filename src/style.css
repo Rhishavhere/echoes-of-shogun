@@ -801,3 +801,46 @@ article p {
     font-size: 11px;
   }
 }
+
+.options {
+  width: min(390px, 78vw);
+  margin: 1em auto;
+  font: 15px system-ui;
+}
+.options label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 0;
+}
+.options input {
+  accent-color: #ce543b;
+}
+.options select {
+  background: #11212a;
+  color: white;
+  padding: 6px;
+  border: 1px solid #eed8ac66;
+}
+.demo,
+.lesson {
+  color: #fbd49a;
+  letter-spacing: 0.12em;
+}
+article hr {
+  border: 0;
+  border-top: 1px solid #fbd49a50;
+  margin: 2vh;
+}
+.lesson {
+  position: fixed;
+  top: 18vh;
+  left: 6vw;
+  text-align: left;
+  text-shadow: 0 2px 4px #000;
+  font-size: clamp(14px, 1.4vw, 24px);
+}
+.lesson p {
+  color: white;
+  letter-spacing: 0.02em;
+}
