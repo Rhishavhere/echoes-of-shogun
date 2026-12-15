@@ -690,6 +690,7 @@ function App() {
         }}
       >
         <span>First person</span>
+        {settings.feed && view.inset && phase === "fight" && <Echo d={d} />}
       </div>
       <div
         className={menu ? "shade menu" : "shade"}
@@ -898,9 +899,8 @@ function App() {
         </>
       )}
       {settings.feed &&
-        (phase === "fight" || (phase === "travel" && !road.cinematic)) && (
-          <Echo d={d} />
-        )}
+        ((phase === "fight" && !view.inset) ||
+          (phase === "travel" && !road.cinematic)) && <Echo d={d} />}
       {phase === "fight" && d.phaseCue > 0 && (
         <div className="surge">Second wind　·　The Marshal accelerates</div>
       )}
