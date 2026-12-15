@@ -1068,3 +1068,50 @@ test("view selection blocks combat after the entrance and does not consume the f
   advance(d, 170, false);
   assert.equal(d.phase, "fight");
 });
+
+test("story stages require more landed hits, with no consecutive deflections for a single-hand player", () => {
+  const run = (chapter, retries = 0) => {
+    const d = new Duel();
+    d.phase = "fight";
+    d.story = true;
+    d.chapter = chapter;
+    d.retries = retries;
+    d.next = 100;
+    let blocked = false;
+    for (let n = 0; n < 35 && d.enemy; n++) {
+      const before = d.deflections;
+      d.strike(-1);
+      advance(d, 36, false);
+      const deflected = d.deflections !== before;
+      assert.ok(!(deflected && blocked));
+      blocked = deflected;
+    }
+    assert.equal(d.enemy, 0);
+    return d.hits;
+  };
+  assert.deepEqual(
+    [0, 1, 2].map((i) => run(i)),
+    [8, 10, 13],
+  );
+  assert.equal(run(2, 1), 13);
+  assert.equal(run(2, 2), 10);
+});
+test("counterattacks still reward timing and repeated losses soften later rounds", () => {
+  for (const chapter of [0, 1, 2]) {
+    const d = new Duel();
+    d.story = true;
+    d.chapter = chapter;
+    d.phase = "fight";
+    d.next = 0.01;
+    advance(d, 1, true);
+    d.strike(1);
+    advance(d, 18, false);
+    assert.equal(100 - d.enemy, [20, 16, 14][chapter]);
+    d.retries = 2;
+    d.next = 0.01;
+    advance(d, 1, false);
+    assert.equal(100 - d.hp, [8, 10, 13][chapter]);
+    d.start();
+    assert.equal(d.retries, 0);
+  }
+});

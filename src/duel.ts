@@ -60,6 +60,21 @@ export class Duel {
   reactions: number[] = [];
   impactPower = 0;
   story = false;
+  retries = 0;
+  private lastDeflected = false;
+  get assisted() {
+    return this.story && this.retries >= 2;
+  }
+  private damage(counter: boolean) {
+    if (!this.story) return (counter ? 21 : 12) + (2 - this.chapter) * 3;
+    const base = [14, 10, 8][this.chapter];
+    return (
+      base +
+      (counter ? 6 : 0) +
+      Math.min(2, this.chain - 1) +
+      (this.assisted ? 2 : 0)
+    );
+  }
   askView = false;
   secondWind = false;
   phaseCue = 0;
@@ -345,6 +360,7 @@ export class Duel {
     this.cover =
       this.time - this.defended > 0.32 &&
       anticipated === side &&
+      (!this.story || !this.lastDeflected) &&
       (this.chapter === 2 ||
         (this.left + this.right) % (4 - this.chapter) === 0) &&
       (this.left + this.right) % 4 !== 1 &&
@@ -441,6 +457,7 @@ export class Duel {
     const old = this.attack;
     this.attack = Math.max(0, this.attack - dt);
     if (!this.practiceMode && old > 0.33 && this.attack <= 0.33) {
+      this.lastDeflected = !!this.cover;
       if (this.cover) {
         this.chain = 0;
         this.deflections++;
@@ -461,13 +478,7 @@ export class Duel {
         this.lastHand = this.side;
         this.bestChain = Math.max(this.bestChain, this.chain);
         this.recordOutcome(counter ? "countered" : "hit");
-        this.enemy = Math.max(
-          0,
-          this.enemy -
-            (counter ? 21 : 12) -
-            (2 - this.chapter) * 3 -
-            (this.story ? Math.min(4, this.chain - 1) : 0),
-        );
+        this.enemy = Math.max(0, this.enemy - this.damage(counter));
         if (
           this.story &&
           this.chapter === 2 &&
@@ -564,7 +575,10 @@ export class Duel {
         this.event(perfect ? "Perfect guard" : "Guarded", false);
       } else {
         this.chain = 0;
-        this.hp = Math.max(0, this.hp - [11, 15, 20][this.chapter]);
+        const damage = this.story
+          ? [11, 13, 16][this.chapter]
+          : [11, 15, 20][this.chapter];
+        this.hp = Math.max(0, this.hp - damage + (this.assisted ? 3 : 0));
         this.recordOutcome("taken");
         this.hurt = 0.34;
         this.attack = 0;
@@ -588,6 +602,7 @@ export class Duel {
         if (this.chapter === 0) this.next += 0.3;
         if (this.chapter === 1 && this.beat % 3 === 1) this.next = 1.05;
         if (this.secondWind) this.next = Math.max(1.02, this.next * 0.7);
+        if (this.assisted) this.next += 0.24;
         if (this.notice === "Perfect guard") this.next += 0.45;
       }
       this.updateAttackPlan(this.beat);

@@ -34,6 +34,8 @@ Open **AI showcase** and repeat the same hand until the guardian makes a predict
 
 During play, **F2** toggles a transparent feed. IMU traces show peak linear acceleration between refreshes. Hz counts samples received by the game in the last second. The camera reports pose confidence. The AI trace shows next-hand prediction confidence, and correct reads count guesses made before a strike. A flat baseline means the guardian has no confident prediction.
 
+Each story opponent takes less damage than the last. A regular hit deals 14, 10 and 8 damage respectively. A counter adds 6 and an alternating chain adds up to 2. After two defeats in the same encounter, retries grant stronger hits, more recovery time and less incoming damage. The bonus resets at the next chapter.
+
 After a duel, the Sensei grades accuracy, defense and health. Reaction time averages successful defenses started during a warning. A guard held before the warning earns no timing sample. Alternate hands to build a chain. A perfect guard extends your counter window.
 
 **Continue** resumes your saved chapter. Starting a new story replaces that checkpoint. Use **Settings** to adjust volume, hand sensitivity and impact shake. Performance reduces rendering resolution. High adds dynamic fighter shadows.

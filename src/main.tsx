@@ -97,8 +97,9 @@ function proceed() {
   road.reset();
   if (!road.active) return start();
   if (!d.hp) {
-    road.fall = 0;
+    const attempts = d.retries + 1;
     start();
+    d.retries = attempts;
   } else if (road.index < 2) journey(road.index + 1);
   else {
     road.active = false;
@@ -1187,6 +1188,12 @@ function App() {
                   </p>
                 )}
                 <p>{d.advice}</p>
+                {road.active && !d.hp && d.retries >= 1 && (
+                  <small>
+                    On retry, your hits land harder and your rival gives you
+                    more time.
+                  </small>
+                )}
                 {road.active && road.index === 2 && !!d.hp && (
                   <small>
                     Fin　·　Echoes of the Shogun
