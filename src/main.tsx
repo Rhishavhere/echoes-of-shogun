@@ -1,3 +1,5 @@
+import { score } from "./score";
+let music: ReturnType<typeof score> | undefined;
 import { Options, Showcase, Lesson } from "./panels";
 import { Echo, Review } from "./echo";
 import { save, settings } from "./settings";
@@ -26,20 +28,11 @@ let audio: AudioContext | undefined,
 const renderStats = { calls: 0, triangles: 0 };
 function tone(f: number, to: number, length: number, vol = 0.16) {
   if (!audio || muted) return;
-  const a = audio,
-    o = a.createOscillator(),
-    g = a.createGain(),
-    now = a.currentTime;
-  o.frequency.setValueAtTime(f, now);
-  o.frequency.exponentialRampToValueAtTime(to, now + length);
-  g.gain.setValueAtTime(Math.max(0.00001, vol * settings.volume), now);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + length);
-  o.connect(g).connect(a.destination);
-  o.start();
-  o.stop(now + length);
+  music?.tone(f, to, length, vol);
 }
 function enable() {
   audio ??= new AudioContext();
+  music ??= score(audio);
   void audio.resume();
 }
 function cancelEndSound() {
@@ -109,7 +102,9 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     22,
   );
   arena.add(sparks);
-  const particle = new T.Object3D();
+  const particle = new T.Object3D(),
+    ink = new T.Color(0x18121d),
+    light = new T.Color(0xffffff);
   const drift = world(scene),
     shadow = shadowTexture(),
     player = fighter(arena, false, shadow),
@@ -130,7 +125,8 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
   }
   resize();
   window.addEventListener("resize", resize);
-  let last = performance.now(),
+  let hold = 0,
+    last = performance.now(),
     elapsed = 0,
     acc = 0,
     frames = 0,
@@ -167,7 +163,16 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       timing.maxFrameMs = Math.max(timing.maxFrameMs, frameMs);
       timing.cappedFrameMs += Math.max(0, rawDt - dt) * 1000;
     }
-    acc += dt;
+    music?.update(
+      elapsed,
+      road.active ? road.index : -1,
+      d.phase === "fight",
+      d.phase === "fight" || d.phase === "travel" || d.phase === "intro",
+      muted,
+      d.secondWind,
+    );
+    acc += Math.max(0, dt - hold);
+    hold = Math.max(0, hold - dt);
     if (d.phase !== "paused") elapsed += dt;
     const preview = motion.practice && d.phase === "menu";
     const tickStarted = timing ? performance.now() : 0;
@@ -175,22 +180,23 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     while (acc >= 1 / 60) {
       if (preview) advancePractice(1 / 60, blocking || motion.guard);
       if (d.phase === "travel") {
-        const before = road.clock,
-          step = road.cycle;
+        const step = road.cycle;
         if (road.tick(1 / 60)) {
           start();
         }
-        if (Math.floor(before / 1.5) !== Math.floor(road.clock / 1.5)) {
-          const n = [196, 294, 330, 392, 440, 330, 294, 247][
-            Math.floor(road.clock / 1.5) % 8
-          ];
-          tone(n, n * 0.998, 2.7, 0.115);
-          tone(n / 2, n / 2, 3, 0.1);
-        }
-        if (Math.floor(step / Math.PI) !== Math.floor(road.cycle / Math.PI))
+        if (Math.floor(step / Math.PI) !== Math.floor(road.cycle / Math.PI)) {
           tone(94, 36, 0.1, 0.14);
+          music?.air(road.index === 1 ? 960 : 465, 0.18, 0.15);
+        }
       }
-      if (d.phase === "end" && road.active) road.fall += 1 / 60;
+      if (d.phase === "end" && road.active) {
+        road.fall += 1 / 60;
+        const slow = road.fall < 0.42 ? 0.26 : 1;
+        d.impact = Math.max(0, d.impact - slow / 60);
+        d.attack = Math.max(0, d.attack - slow / 60);
+        d.recoil = Math.max(0, d.recoil - slow / 60);
+        d.hurt = Math.max(0, d.hurt - slow / 60);
+      }
       d.tick(1 / 60, blocking || motion.guard);
       acc -= 1 / 60;
       ticks++;
@@ -203,15 +209,23 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     }
     const activeDuel = preview ? practice : d;
     for (const snd of activeDuel.consumeSounds()) {
+      if (snd === "phase") {
+        tone(320, 55, 0.9, 0.28);
+        music?.air(260, 0.93, 0.29);
+      }
       if (snd === "hit") {
+        music?.air(485, 0.17, 0.65);
+        if (!preview && settings.shake) hold = 0.045 * activeDuel.impactPower;
         if (activeDuel.notice === "Strike" || activeDuel.notice === "Counter")
           motion.command?.(activeDuel.side === 1 ? "hit1" : "hit0");
         tone(192, 39, 0.34, 0.57);
         tone(650, 65, 0.12);
       } else if (snd === "swing") {
         tone(240, 46, 0.2);
+        music?.air(1100, 0.23, 0.12, 0.055);
       } else if (snd === "block") {
         tone(765, 460, 0.28);
+        if (activeDuel.notice === "Perfect guard") tone(1420, 1430, 0.7, 0.12);
       }
     }
     if (prevPhase !== "end" && d.phase === "end") {
@@ -284,7 +298,9 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     const slide = player.root.position.z * mix * mix;
     const push = player.root.position.x + 0.82;
     const shake =
-      settings.shake && d.phase === "fight" ? Math.max(d.impact, 0) * 0.21 : 0;
+      settings.shake && d.phase === "fight"
+        ? Math.max(d.impact, 0) * 0.24 * d.impactPower
+        : 0;
     cam.position.set(
       (-1.89 + 0.045 * Math.sin(elapsed * 0.47)) * (1 - mix) +
         shake * Math.sin(now) +
@@ -347,13 +363,20 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       lost.root.rotation.x = -1.48 * p;
       lost.root.position.y = 0.21 * p;
       cam.position.y += 0.6 * p;
+      if (!view.side && settings.shake) {
+        cam.position.x += 0.64 * p;
+        cam.position.z -= 0.76 * p;
+      }
       cam.lookAt(0, 1, stage);
     }
     sparks.visible =
-      d.impact > 0 && d.phase === "fight" && d.notice !== "Evaded";
+      d.impact > 0 &&
+      (d.phase === "fight" || (road.active && d.phase === "end")) &&
+      d.notice !== "Evaded";
     if (sparks.visible) {
       const sparkMat = sparks.material as T.MeshBasicMaterial;
-      if (d.notice === "Deflected") sparkMat.color.setHex(0xffa938);
+      if (d.notice === "Perfect guard") sparkMat.color.setHex(0xfff3bc);
+      else if (d.notice === "Deflected") sparkMat.color.setHex(0xffa938);
       else if (d.notice === "Guarded") sparkMat.color.setHex(0x7dd3fc);
       else if (d.notice === "Counter") sparkMat.color.setHex(0xffe566);
       else sparkMat.color.setHex(0xff5a36);
@@ -365,6 +388,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
             ? 0.16
             : 0.06);
       for (let i = 0; i < 22; i++) {
+        sparks.setColorAt(i, i % 4 === 0 ? ink : light);
         const a = i * 2.4,
           r = 0.08 + p * (0.26 + (i % 5) * 0.096);
         particle.position.set(
@@ -378,11 +402,16 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
           0.38 - follow * 0.38,
         );
         particle.rotation.z = a;
-        particle.scale.set(0.094 * (1 - p), 0.012, 0.012);
+        particle.scale.set(
+          (0.05 + d.impactPower * 0.06) * (1 - p),
+          i % 4 ? 0.012 : 0.031,
+          0.012,
+        );
         particle.updateMatrix();
         sparks.setMatrixAt(i, particle.matrix);
       }
       sparks.instanceMatrix.needsUpdate = true;
+      if (sparks.instanceColor) sparks.instanceColor.needsUpdate = true;
     }
     renderer.render(scene, cam);
     let totalCalls = renderer.info.render.calls;
