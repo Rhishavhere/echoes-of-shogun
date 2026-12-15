@@ -959,3 +959,22 @@ test("live forecasts do not train the guardian or inflate correct reads", () => 
   d.strike(-1);
   assert.deepEqual(d.readScore, [before[0], before[1] + 1]);
 });
+
+import { Replay, replayTime, contact } from "./src/replay.ts";
+test("replay interpolates retained joint poses and clears on restart", () => {
+  const root = new THREE.Group();
+  const clip = new Replay(root);
+  for (let i = 0; i < 250; i++) {
+    root.position.x = i;
+    clip.record(i);
+  }
+  clip.show(0);
+  assert.equal(root.position.x, 50);
+  clip.show(238.5);
+  assert.equal(root.position.x, 238.5);
+  clip.reset();
+  clip.show(100);
+  assert.equal(root.position.x, 238.5);
+  assert.equal(replayTime(contact), 0);
+  assert.ok(replayTime(contact + 0.4) < 0.11);
+});

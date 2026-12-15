@@ -1,3 +1,10 @@
+import {
+  Replay,
+  replayStart,
+  replayEnd,
+  replayTime,
+  contact,
+} from "./replay.ts";
 import { score } from "./score";
 let music: ReturnType<typeof score> | undefined;
 import { Options, Showcase, Lesson } from "./panels";
@@ -41,7 +48,11 @@ function cancelEndSound() {
     endTimer = undefined;
   }
 }
+function finishLength() {
+  return d.hp ? replayEnd : 1.6;
+}
 function start() {
+  road.fall = 0;
   enable();
   cancelEndSound();
   (document.activeElement as HTMLElement | null)?.blur?.();
@@ -109,6 +120,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     shadow = shadowTexture(),
     player = fighter(arena, false, shadow),
     guardian = fighter(arena, true, shadow);
+  const replay = new Replay(player.root, guardian.root);
   function resize() {
     renderer.shadowMap.enabled = settings.quality === "High";
     renderer.shadowMap.type = T.PCFShadowMap;
@@ -137,6 +149,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     bell = false,
     prevPhase = d.phase;
   resetFighters = () => {
+    replay.reset();
     player.reset();
     guardian.reset();
   };
@@ -189,7 +202,11 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
           music?.air(road.index === 1 ? 960 : 465, 0.18, 0.15);
         }
       }
-      if (d.phase === "end" && road.active) {
+      if (d.phase === "end") {
+        if (d.hp && road.fall < contact && road.fall + 1 / 60 >= contact) {
+          tone(164, 32, 0.53, 0.62);
+          music?.air(375, 0.24, 0.52);
+        }
         road.fall += 1 / 60;
         const slow = road.fall < 0.42 ? 0.26 : 1;
         d.impact = Math.max(0, d.impact - slow / 60);
@@ -265,6 +282,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
         ? Math.max(0, 1 - 4 * Math.abs((elapsed % 9) - 1.3))
         : 0,
     );
+    replay.restore();
     player.animate(
       elapsed,
       preview ? practice : d,
@@ -357,9 +375,9 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
         stage + 2.66 + 1.6 * (1 - mix),
       );
       cam.lookAt(0, 1.13, stage - 1.6 * (1 - mix));
-    } else if (road.active && d.phase === "end") {
+    } else if (d.phase === "end") {
       const lost = d.hp ? guardian : player,
-        p = T.MathUtils.smootherstep(road.fall, 0, 1.25);
+        p = T.MathUtils.smootherstep(road.fall, 0, d.hp ? 0.92 : 1.25);
       lost.root.rotation.x = -1.48 * p;
       lost.root.position.y = 0.21 * p;
       cam.position.y += 0.6 * p;
@@ -369,9 +387,41 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       }
       cam.lookAt(0, 1, stage);
     }
+    const victory = d.phase === "end" && d.hp > 0;
+    const playing =
+      victory && road.fall >= replayStart && road.fall < replayEnd;
+    if (d.phase === "fight" || (victory && road.fall < replayStart))
+      replay.record(d.time + (victory ? road.fall : 0));
+    let impact = d.impact;
+    if (playing) {
+      const time = replayTime(road.fall);
+      replay.show(d.time + time);
+      impact = time < 0 ? 0 : Math.max(0, 0.16 - time);
+      const travel = T.MathUtils.smootherstep(
+        road.fall,
+        replayStart,
+        replayEnd,
+      );
+      const close = settings.shake ? Math.exp(-time * time * 3) : 0;
+      const azimuth = settings.shake ? -0.63 + 1.15 * travel : 0;
+      const radius = (3.65 - 1.04 * close) * Math.max(1, 1.22 / cam.aspect);
+      if (view.side)
+        cam.position.set(
+          Math.sin(azimuth) * radius,
+          1.03 + 0.33 * travel,
+          stage + Math.cos(azimuth) * radius,
+        );
+      else
+        cam.position.set(
+          Math.cos(azimuth) * radius,
+          1.03 + 0.33 * travel,
+          stage + Math.sin(azimuth) * radius,
+        );
+      cam.lookAt(0, 1.06 + 0.18 * close, stage);
+    }
     sparks.visible =
-      d.impact > 0 &&
-      (d.phase === "fight" || (road.active && d.phase === "end")) &&
+      impact > 0 &&
+      (d.phase === "fight" || d.phase === "end") &&
       d.notice !== "Evaded";
     if (sparks.visible) {
       const sparkMat = sparks.material as T.MeshBasicMaterial;
@@ -382,8 +432,8 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       else sparkMat.color.setHex(0xff5a36);
       const p =
         1 -
-        d.impact /
-          (d.impact > 0.06 ||
+        impact /
+          (impact > 0.06 ||
           ["Hit", "Clipped", "Strike", "Counter"].includes(d.notice)
             ? 0.16
             : 0.06);
@@ -452,7 +502,9 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       road.index,
       road.cinematic,
       Math.ceil(road.distance),
-      road.fall >= 1.6,
+      road.fall >= finishLength(),
+      road.fall >= replayStart,
+      road.fall >= contact,
       debugOverlay ? fps : 0,
       debugOverlay ? renderStats.calls : 0,
       debugOverlay && motion.vision
@@ -588,6 +640,13 @@ function App() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.repeat || error) return;
+      if (d.phase === "end" && road.fall < finishLength()) {
+        if (["Enter", "Space", "Escape"].includes(e.code)) {
+          e.preventDefault();
+          road.fall = finishLength();
+        }
+        return;
+      }
       if (panel) {
         if (e.code === "Escape") open(null);
         return;
@@ -638,7 +697,7 @@ function App() {
         e.code === "Enter" &&
         !(e.target instanceof HTMLButtonElement)
       ) {
-        if (d.phase === "end" && (!road.active || road.fall >= 1.6)) {
+        if (d.phase === "end" && road.fall >= finishLength()) {
           if (road.active && d.hp && road.index === 2) leave();
           proceed();
         } else if (d.phase === "menu" && !character) {
@@ -678,7 +737,7 @@ function App() {
     };
   }, [help, camera, error, character, storySetup, controllers, panel, lesson]);
   const menu = d.phase === "menu",
-    end = d.phase === "end" && (!road.active || road.fall >= 1.6),
+    end = d.phase === "end" && road.fall >= finishLength(),
     paused = d.phase === "paused";
   return (
     <>
@@ -933,6 +992,25 @@ function App() {
             </button>
           </article>
         </section>
+      )}
+      {phase === "end" && !end && !!d.hp && (
+        <div className="finish">
+          {road.fall >= replayStart && <small>◆　Final exchange</small>}
+          {road.fall >= contact && (
+            <strong>
+              {d.notice === "Counter" ? "Counter" : "Final strike"}　·　{d.hits}{" "}
+              hits　·　{d.accuracy}% accuracy
+            </strong>
+          )}
+          <button
+            onClick={() => {
+              road.fall = replayEnd;
+              update();
+            }}
+          >
+            Skip replay　↵
+          </button>
+        </div>
       )}
       {(paused || end || help || error) && (
         <section>
