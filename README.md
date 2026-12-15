@@ -8,6 +8,21 @@
 
 ---
 
+## Windows edition
+
+Run **Echoes of the Shogun.exe** from `dist` or the Windows ZIP. The EXE contains the complete game and restores missing files under the user's local application data folder before starting the game server and OpenVINO worker. MoveNet SinglePose Lightning is included. Opening **Add camera evasion** activates the webcam. The desktop edition uses ports 4282–4284. If the game server cannot start, the launcher opens the offline game with keyboard and mouse controls. See [the player guide](scripts/PLAY.txt) for phone pairing.
+
+Choose **Begin story** to follow the diamond to the Moon Gate, Bridge of Ash and Silent Bell. Use WASD, hold the mouse and steer, or slide either phone's walking pad. Press Enter to skip a chapter introduction. **Quick duel** jumps straight to combat. Choose **Character · Motion setup** first for phone strikes, raised-hand guards and simultaneous camera evasion.
+
+To rebuild on Windows x64 with Python 3.11, the .NET Framework compiler and the Electron 39.2.7 x64 archive in the Electron cache, run the following in PowerShell after installing the project dependencies. The packaging script verifies CPU inference before building the ZIP.
+
+```powershell
+python -m pip install --target .runtime/py -r vision/requirements.txt
+$env:PYTHONPATH = "$PWD\.runtime\py"
+python vision/setup_model.py
+npm run package:windows
+```
+
 ## Why Echoes of the Shogun?
 
 Motion-controlled combat games usually require \$400+ VR headsets or proprietary wearables. **Echoes of the Shogun** turns hardware people already own—a standard laptop webcam or one/two smartphones over local Wi-Fi—into a responsive physical combat and movement-training experience:
@@ -47,9 +62,9 @@ Motion-controlled combat games usually require \$400+ VR headsets or proprietary
 Echoes of the Shogun includes a local Python **Intel® OpenVINO™** pose worker ([`vision/openvino_worker.py`](vision/openvino_worker.py)) running **MoveNet SinglePose Lightning (FP16 IR)** over loopback WebSocket (`ws://127.0.0.1:4194`).
 
 - **Strict Intel silicon selection:** Inspects `core.get_property(d, "FULL_DEVICE_NAME")` to resolve Intel integrated graphics (`GPU.0`) and Intel CPU (`CPU`), explicitly excluding non-Intel discrete GPUs (`GPU.1`), and restricts `AUTO` to `AUTO:<intel_gpu>,CPU`.
-- **Live backend switching & zero contention:** Switch live in the camera panel between **OpenVINO · Intel GPU**, **OpenVINO · Intel CPU**, and **Classic Camera Zones (JS)**. Selecting OpenVINO stops browser `getUserMedia` so OpenCV owns the webcam exclusively; if the worker is offline, the UI automatically falls back to **Classic Camera Zones (JS)**.
+- **Live backend switching & zero contention:** Switch live in the camera panel between **OpenVINO · Intel GPU**, **OpenVINO · CPU**, and **Classic Camera Zones (JS)**. Selecting OpenVINO stops browser `getUserMedia` so OpenCV owns the webcam exclusively; if the worker is offline, the UI automatically falls back to **Classic Camera Zones (JS)**.
 
-| OpenVINO · Intel GPU (`GPU.0`) | OpenVINO · Intel CPU (`CPU`) |
+| OpenVINO · Intel GPU (`GPU.0`) | OpenVINO · CPU (`CPU`) |
 | :---: | :---: |
 | <img src="screenshots/08-intel-openvino-gpu.png" alt="OpenVINO Intel GPU pose tracking" width="440" /> | <img src="screenshots/09-intel-openvino-cpu.png" alt="OpenVINO Intel CPU pose tracking" width="440" /> |
 | *`Intel(R) RaptorLake-S Mobile Graphics Controller (iGPU)` — live FP16 inference.* | *`13th Gen Intel(R) Core(TM) i5-13450HX` — live runtime switch without recalibrating.* |
@@ -84,7 +99,7 @@ npm.cmd run dev
 Or open the standalone bundle **`dist/Shrine-Duel.html`** directly in Microsoft Edge / Chrome (WebGL 2).
 
 ### 2. Intel® OpenVINO™ Pose Tracking (Optional)
-Requires Python 3.12+ with packages in [`vision/requirements.txt`](vision/requirements.txt) (`.venv` recommended):
+Tested with Python 3.11 and 3.12 with packages in [`vision/requirements.txt`](vision/requirements.txt) (`.venv` recommended):
 ```powershell
 # Download MoveNet SinglePose Lightning and compile FP16 OpenVINO IR into vision/models/
 npm.cmd run vision:setup
@@ -95,12 +110,12 @@ npm.cmd run vision:bench
 # Start local OpenVINO pose worker on ws://127.0.0.1:4194
 npm.cmd run vision
 ```
-Open **Camera zones** in the game and select **OpenVINO · Intel GPU** or **OpenVINO · Intel CPU**.
+Open **Character · Motion setup** and choose **Add camera evasion** in the game and select **OpenVINO · Intel GPU** or **OpenVINO · CPU**.
 
 ### 3. Dual-Phone Motion Controllers (Optional)
 1. Put PC and phones on the same Wi-Fi (or mobile hotspot).
 2. Run `npm.cmd run build` then `npm.cmd run phones` (pass PC Wi-Fi IP as argument if needed, or set `MOTION_DEBUG=1` for timing telemetry).
-3. Open `http://127.0.0.1:4193/` -> **Character**, scan either hand's QR code (after trusting the printed `Shogun-Phone.cer` if using local TLS), tap **Enable motion**, hold upright at chest height, and click **Begin duel**.
+3. Open `http://127.0.0.1:4193/` -> **Character**, scan either hand's QR code (after trusting the printed `Shogun-Phone.cer` if using local TLS), tap **Enable motion**, hold upright at chest height, then choose **Add camera evasion** for combined input or **Begin story** to skip the camera.
 
 ---
 

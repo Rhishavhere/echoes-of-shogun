@@ -1,0 +1,37 @@
+ECHOES OF THE SHOGUN  |  Windows x64
+
+Open Echoes of the Shogun.exe. The first launch unpacks the game into
+your local application data folder. Allow about 700 MB of free space.
+The game opens fullscreen. Press F11 to switch between fullscreen and windowed play.
+Only the top-level EXE is required. It restores missing game files on launch.
+If the bundled renderer fails, the launcher tries Microsoft Edge in app mode.
+Begin Story starts a three-chapter journey. Quick Duel goes straight to combat.
+Enter skips a chapter opening. Follow the gold diamond with WASD or hold
+the mouse button and steer left or right. Press Esc to pause or change view.
+
+DUELS
+J and K or left and right click strike. Vary your timing and hand.
+Hold Space as the warning appears, or tap A or D in the indicated direction.
+Strike immediately after a defense for extra damage. Retry keeps your chapter.
+
+OPTIONAL MOTION PLAY
+Open Character. Pair one or both phones first, then choose Add camera evasion.
+Use the same private Wi-Fi network and allow the game on private networks.
+Scan the QR for each hand. Tap Enable motion. Hold upright, screen facing
+you, and recenter. Slide either WALK pad to move. Use small forward gestures
+to strike, return to neutral, and raise a hand to guard. Maintain a firm grip.
+
+Camera evasion runs MoveNet locally using the bundled OpenVINO runtime.
+Center your face and shoulders, calibrate, and lean or dip to evade.
+Press F3 to see device and inference timing. Keyboard play needs no camera.
+
+Phone motion requires trusted HTTPS. The game generates a local certificate
+per PC network address. If needed, transfer only Shogun-Phone.cer from
+%APPDATA%\Echoes of the Shogun\tls-<address> directly to your phone,
+verify its source, and trust it for the demo. Remove it afterwards.
+Never share server.key. If your device restricts certificates, use keyboard.
+No online account, separate Python installation or updates are required.
+
+MoveNet SinglePose Lightning via Xenova/movenet-singlepose-lightning
+https://huggingface.co/Xenova/movenet-singlepose-lightning
+OpenVINO, NumPy, OpenCV and websockets notices are in resources/app/python/packages.

@@ -13,11 +13,7 @@ const _fallback = new T.Vector3();
 const _invUpper = new T.Quaternion();
 const _rollQuat = new T.Quaternion();
 
-function setUnitVectorsSafe(
-  from: T.Vector3,
-  to: T.Vector3,
-  out: T.Quaternion,
-) {
+function setUnitVectorsSafe(from: T.Vector3, to: T.Vector3, out: T.Quaternion) {
   const dot = from.dot(to);
   if (dot <= -0.999999) {
     _fallback.set(1, 0, 0);
@@ -38,7 +34,11 @@ export function solveArm(target: Hand, side: number) {
   _pole.set(side * 0.68, -1, -0.32);
   _pole.addScaledVector(_axis, -_pole.dot(_axis));
   if (_pole.lengthSq() < 1e-6) {
-    _fallback.set(Math.abs(_axis.x) < 0.9 ? 1 : 0, 0, Math.abs(_axis.x) < 0.9 ? 0 : 1);
+    _fallback.set(
+      Math.abs(_axis.x) < 0.9 ? 1 : 0,
+      0,
+      Math.abs(_axis.x) < 0.9 ? 0 : 1,
+    );
     _pole.crossVectors(_fallback, _axis);
   }
   _pole.normalize();

@@ -6,6 +6,8 @@ import argparse
 import asyncio
 import json
 import signal
+import os
+import re
 import sys
 import threading
 import time
@@ -21,7 +23,7 @@ from websockets.asyncio.server import ServerConnection, serve
 from setup_model import IR_XML, META_JSON, inspect_layout_and_dtype
 
 MODELS_DIR = Path(__file__).resolve().parent / "models"
-CACHE_DIR = MODELS_DIR / "cache"
+CACHE_DIR = Path(os.getenv("SHOGUN_DATA", MODELS_DIR)) / "cache"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 4194
 
@@ -192,7 +194,7 @@ class PoseEngine:
                 "y": round(max(0.0, min(1.0, y)), 4),
                 "score": round(max(0.0, min(1.0, score)), 4),
             }
-            if name in ("nose", "leftShoulder", "rightShoulder", "leftWrist", "rightWrist"):
+            if name in ("nose", "leftShoulder", "rightShoulder"):
                 core_scores.append(score)
         confidence = round(sum(core_scores) / max(1, len(core_scores)), 4)
         return landmarks, confidence
@@ -262,6 +264,17 @@ class WorkerServer:
         self._frame_times: deque[float] = deque(maxlen=30)
 
     def _capture_loop(self) -> None:
+        while not self._stop.wait(0.05):
+            if not self.clients:
+                continue
+            try:
+                self._capture_session()
+            except Exception as exc:
+                self._publish(json.dumps({"type":"error","message":str(exc)}))
+                self._stop.wait(0.5)
+
+    def _capture_session(self) -> None:
+        self._frame_times.clear()
         cap = open_camera(self.camera_index)
         if not cap.isOpened():
             err = json.dumps(
@@ -270,18 +283,18 @@ class WorkerServer:
                     "message": f"Unable to open camera index {self.camera_index}",
                 }
             )
+            cap.release()
+            self._stop.wait(.1)
             self._publish(err)
             return
 
         try:
             while not self._stop.is_set():
                 if not self.clients:
-                    time.sleep(0.05)
-                    continue
+                    break
                 ok, frame = cap.read()
                 if not ok or frame is None:
-                    time.sleep(0.02)
-                    continue
+                    raise RuntimeError("Camera stream interrupted")
                 now = time.perf_counter()
                 self._frame_times.append(now)
                 tensor = self.engine.prepare_input(frame)
@@ -328,7 +341,6 @@ class WorkerServer:
             self._loop.call_soon_threadsafe(self._packet_event.set)
 
     async def handler(self, ws: ServerConnection) -> None:
-        self.clients.add(ws)
         await ws.send(
             json.dumps(
                 {
@@ -341,6 +353,7 @@ class WorkerServer:
                 }
             )
         )
+        self.clients.add(ws)
         try:
             async for raw in ws:
                 try:
@@ -413,7 +426,8 @@ class WorkerServer:
             except NotImplementedError:
                 signal.signal(sig, lambda *_: self._loop and self._loop.call_soon_threadsafe(stop_handler))
 
-        async with serve(self.handler, host, port):
+        origins = ["http://127.0.0.1:4283"] if port == 4284 else [re.compile(r"http://(?:127\.0\.0\.1|localhost):[0-9]+"), None]
+        async with serve(self.handler, host, port, origins=origins, max_size=2048):
             broadcaster = asyncio.create_task(self.broadcast_loop())
             try:
                 await stop_future

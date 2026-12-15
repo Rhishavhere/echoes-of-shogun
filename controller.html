@@ -61,13 +61,77 @@
     </p>
     <button disabled>Enable motion</button>
     <output></output>
+    <div id="pad"><i></i>WALK</div>
+    <style>
+      #pad {
+        position: relative;
+        margin: 14px auto 0;
+        width: min(36vw, 22vh);
+        aspect-ratio: 1;
+        touch-action: none;
+        user-select: none;
+        display: grid;
+        place-items: center;
+        border: 1px solid #eac28988;
+        border-radius: 50%;
+        color: #ffe5b8;
+        font: 12px sans-serif;
+        letter-spacing: 3px;
+        background: radial-gradient(#ffd59a22, transparent);
+      }
+      #pad i {
+        position: absolute;
+        width: 42%;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background: #ffc77e44;
+        border: 1px solid #ffc77e;
+      }
+    </style>
   </main>
   <script>
+    const pad = document.querySelector("#pad");
+    let stick = [0, 0],
+      finger = null;
+    function transmit() {
+      if (ws?.readyState === 1) ws.send(JSON.stringify({ walk: stick }));
+    }
+    function move(e) {
+      if (finger !== e.pointerId) return;
+      const b = pad.getBoundingClientRect(),
+        x = e.clientX - b.left - b.width / 2,
+        y = e.clientY - b.top - b.height / 2,
+        k = Math.max(b.width * 0.3, Math.hypot(x, y));
+      stick = [x / k, y / k];
+      pad.firstChild.style.transform =
+        "translate(" + (x / k) * 72 + "%," + (y / k) * 72 + "%)";
+    }
+    function release() {
+      if (finger === null) return;
+      finger = null;
+      stick = [0, 0];
+      pad.firstChild.style.transform = "";
+      transmit();
+    }
+    pad.onpointerdown = (e) => {
+      finger = e.pointerId;
+      pad.setPointerCapture(finger);
+      move(e);
+      transmit();
+    };
+    pad.onpointermove = move;
+    pad.onlostpointercapture = pad.onpointercancel = pad.onpointerup = release;
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", release);
+    setInterval(() => {
+      if (finger !== null) transmit();
+    }, 50);
     const button = document.querySelector("button"),
       state = document.querySelector("strong"),
       note = document.querySelector("p"),
       output = document.querySelector("output");
-    const debug = new URLSearchParams(location.search).get("motionDebug") === "1";
+    const debug =
+      new URLSearchParams(location.search).get("motionDebug") === "1";
     const SEND_INTERVAL_MS = 16,
       MAX_BUFFERED_BYTES = 256,
       MAX_GRAVITY_ORIENTATION_AGE_MS = 100,
@@ -177,7 +241,9 @@
       ];
       const orientationAge = eventAt - orientAt;
       const angularRate = Math.hypot(...rates);
-      const hasRotationRate = [r?.beta, r?.gamma, r?.alpha].some(Number.isFinite);
+      const hasRotationRate = [r?.beta, r?.gamma, r?.alpha].some(
+        Number.isFinite,
+      );
       const gravityOrientationFresh =
         !!orientation &&
         orientationAge >= 0 &&
@@ -224,10 +290,7 @@
         diagnostics
       )
         diagnostics.staleGravitySkips++;
-      movement = [
-        ...(xyz ?? [0, 0, 0]),
-        ...rates,
-      ];
+      movement = [...(xyz ?? [0, 0, 0]), ...rates];
       moveAt = eventAt;
       movement.linear = !!xyz;
     });
@@ -238,7 +301,7 @@
         sent: diagnostics.sent,
         lastPhoneSendAt: Math.round(diagnostics.lastSend),
         sendHz: Number(
-          (diagnostics.sent * 1000 / (now - diagnostics.started)).toFixed(1),
+          ((diagnostics.sent * 1000) / (now - diagnostics.started)).toFixed(1),
         ),
         maxSendIntervalMs: Math.round(diagnostics.maxSendInterval),
         orientationAgeMs: orientation ? Math.round(now - orientAt) : null,
@@ -330,7 +393,9 @@
       ws.send(JSON.stringify(values));
       lastSent = now;
       if (diagnostics) {
-        const sendInterval = diagnostics.lastSend ? now - diagnostics.lastSend : 0;
+        const sendInterval = diagnostics.lastSend
+          ? now - diagnostics.lastSend
+          : 0;
         diagnostics.lastSend = now;
         diagnostics.sent++;
         diagnostics.maxSendInterval = Math.max(

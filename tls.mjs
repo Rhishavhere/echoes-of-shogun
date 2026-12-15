@@ -10,7 +10,7 @@ export function credentials(host) {
       throw Error("Provide both PHONE_CERT and PHONE_KEY");
     return { cert: readFileSync(PHONE_CERT), key: readFileSync(PHONE_KEY) };
   }
-  const dir = ".runtime/tls-" + host;
+  const dir = (process.env.SHOGUN_DATA ?? ".runtime") + "/tls-" + host;
   mkdirSync(dir, { recursive: true });
   const caFile = dir + "/Shogun-Phone.cer",
     leaf = dir + "/server.pem",

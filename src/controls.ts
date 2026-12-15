@@ -125,7 +125,9 @@ export class SensorArm {
     const forwardSpeed = -this.velocity.z;
     const forwardTravel = -this.displacement.z;
     const lateralSpeed = Math.hypot(this.velocity.x, this.velocity.y);
-    const coneSlope = Math.tan((SENSOR_TUNING.punchConeDegrees * Math.PI) / 180);
+    const coneSlope = Math.tan(
+      (SENSOR_TUNING.punchConeDegrees * Math.PI) / 180,
+    );
     const withinPunchCone =
       forwardSpeed > 0 &&
       lateralSpeed <=

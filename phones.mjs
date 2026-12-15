@@ -16,7 +16,12 @@ const addresses = Object.values(networkInterfaces())
       /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(n.address),
   )
   .map((n) => n.address);
-const host = process.argv[2] ?? addresses[0];
+const bundled = process.env.SHOGUN_DESKTOP === "1";
+const host = bundled
+  ? (addresses[0] ?? "127.0.0.1")
+  : (process.argv[2] ?? addresses[0]);
+const pcPort = bundled ? 4283 : 4193,
+  phonePort = bundled ? 4282 : 4192;
 const diagnostics = process.env.MOTION_DEBUG === "1";
 if (!addresses.includes(host) && host !== "127.0.0.1")
   throw Error(
@@ -46,13 +51,19 @@ function qr(url) {
 import { createServer as secureServer } from "node:https";
 import { WebSocketServer } from "ws";
 
-const game = readFileSync("dist/Shrine-Duel.html", "utf8");
-const mobile = readFileSync("controller.html", "utf8");
+const game = readFileSync(
+  new URL("./dist/Shrine-Duel.html", import.meta.url),
+  "utf8",
+);
+const mobile = readFileSync(
+  new URL("./controller.html", import.meta.url),
+  "utf8",
+);
 import { credentials } from "./tls.mjs";
 import { validSample } from "./src/packet.mjs";
 import { createRelayCoalescer } from "./src/relay-coalescer.mjs";
-const origin = "https://" + host + ":4192";
-const local = "http://127.0.0.1:4193";
+const origin = "https://" + host + ":" + phonePort;
+export const local = "http://127.0.0.1:" + pcPort;
 const hub = new WebSocketServer({ noServer: true, maxPayload: 256 });
 const roles = ["left", "right"];
 let desktop;
@@ -103,7 +114,7 @@ const serve = (req, res) =>
   page(
     req,
     res,
-    req.headers.host === host + ":4192" &&
+    req.headers.host === host + ":" + phonePort &&
       roles.some((r) => req.url.split("?")[0] === "/" + r)
       ? mobile
       : null,
@@ -113,13 +124,12 @@ const pc = createServer((req, res) =>
   page(
     req,
     res,
-    req.url === "/" && req.headers.host === "127.0.0.1:4193"
+    req.url === "/" && req.headers.host === "127.0.0.1:" + pcPort
       ? game.replace(
           "<head>",
           '<head><meta name="hand-relay" content="enabled">' +
-            (diagnostics
-              ? '<meta name="motion-debug" content="enabled">'
-              : ""),
+            (bundled ? '<meta name="pose-worker" content="enabled">' : "") +
+            (diagnostics ? '<meta name="motion-debug" content="enabled">' : ""),
         )
       : null,
   ),
@@ -128,7 +138,7 @@ pc.on("upgrade", (req, socket, head) => {
   if (
     req.headers.origin !== local ||
     req.url !== "/hands" ||
-    req.headers.host !== "127.0.0.1:4193"
+    req.headers.host !== "127.0.0.1:" + pcPort
   )
     return socket.destroy();
   hub.handleUpgrade(req, socket, head, (ws) => {
@@ -157,7 +167,7 @@ phone.on("upgrade", (req, socket, head) => {
     !desktop ||
     i < 0 ||
     req.headers.origin !== origin ||
-    req.headers.host !== host + ":4192" ||
+    req.headers.host !== host + ":" + phonePort ||
     Date.now() > slots[i].expires
   )
     return socket.destroy();
@@ -228,6 +238,23 @@ phone.on("upgrade", (req, socket, head) => {
         if (diagnostics) stats.heartbeats++;
         return;
       }
+      if (
+        !binary &&
+        Array.isArray(values?.walk) &&
+        values.walk.length === 2 &&
+        values.walk.every((n) => Number.isFinite(n) && Math.abs(n) <= 1)
+      ) {
+        slot.last = Date.now();
+        if (
+          !slot.padTime ||
+          slot.last - slot.padTime >= 30 ||
+          values.walk.every((n) => n === 0)
+        ) {
+          send({ i, walk: values.walk });
+          slot.padTime = slot.last;
+        }
+        return;
+      }
       if (binary || !validSample(values)) {
         if (diagnostics) stats.invalid++;
         ws.close(1008);
@@ -252,11 +279,7 @@ setInterval(() => {
     } else if (Date.now() > s.expires) invite(i);
   });
 }, 500);
-for (const s of [pc, phone])
-  s.on("error", (e) => {
-    console.error(e.message);
-    process.exit(1);
-  });
+
 if (diagnostics)
   setInterval(() => {
     relayStats.forEach((stats, i) => {
@@ -289,14 +312,17 @@ if (diagnostics)
       });
     });
   }, 5000);
-phone.listen(4192, host, () =>
-  console.log(
-    "Phone controllers",
-    origin,
-    "Available interfaces",
-    addresses.join(", "),
-  ),
-);
-pc.listen(4193, "127.0.0.1", () =>
-  console.log("Open", local, "and choose Character. Ctrl+C stops the relay."),
-);
+function listen(server, port, ip) {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, ip, resolve);
+  });
+}
+await listen(pc, pcPort, "127.0.0.1");
+try {
+  await listen(phone, phonePort, host);
+} catch (e) {
+  console.error(e.message);
+  if (!bundled) process.exit(1);
+}
+console.log("Open", local, "and choose Character. Phone controllers", origin);

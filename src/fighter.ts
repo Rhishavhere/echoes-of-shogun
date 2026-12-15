@@ -1,10 +1,5 @@
 import * as T from "three";
-import {
-  ARM_SMOOTHING_RATE,
-  solveArm,
-  type Hand,
-  type Pair,
-} from "./hands.ts";
+import { ARM_SMOOTHING_RATE, solveArm, type Hand, type Pair } from "./hands.ts";
 import type { Duel } from "./duel";
 export function shadowTexture() {
   const shade = document.createElement("canvas");
@@ -235,17 +230,18 @@ export function fighter(
     leg.rotation.x = -s * 0.2;
     layer(leg, ink, -0.23, 0.49, 0.195, 0.137);
     oval(leg, ink, 0, -0.38, 0, 0.177, 0.199, 0.175);
-    layer(leg, "#352932", -0.63, 0.34, 0.102, 0.08);
+    const knee = group(leg, 0, -0.38, 0);
+    layer(knee, "#352932", -0.25, 0.34, 0.102, 0.08);
     for (let j = 0; j < 4; j++)
       layer(
-        leg,
+        knee,
         "#79574a",
-        -0.57 - j * 0.046,
+        -0.19 - j * 0.046,
         0.026,
         0.104 - j * 0.005,
         0.104 - j * 0.005,
       );
-    oval(leg, ink, 0, -0.79, 0.057, 0.117, 0.095, 0.19);
+    oval(knee, ink, 0, -0.41, 0.057, 0.117, 0.095, 0.19);
     const arm = group(body, s * 0.297, 0.487);
     oval(arm, cloth, 0, -0.097, 0, 0.149, 0.209, 0.159);
     layer(arm, cloth, -0.21, 0.206, 0.128, 0.159);
@@ -267,7 +263,18 @@ export function fighter(
     oval(fore, skin, -s * 0.07, -0.346, 0.074, 0.045, 0.072, 0.038);
     layer(fore, belt, -0.273, 0.023, 0.086, 0.088);
     layer(arm, ink, -0.27, 0.016, 0.16, 0.16);
-    return { arm, fore, s };
+    const streak = new T.Mesh(
+      new T.ConeGeometry(0.085, 0.56, 12),
+      new T.MeshBasicMaterial({
+        color: rival ? 0xff6433 : 0xffd77e,
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+      }),
+    );
+    streak.position.y = -0.07;
+    fore.add(streak);
+    return { arm, fore, s, leg, knee, streak };
   });
   const shadow = new T.Mesh(
     new T.PlaneGeometry(1.88, 1.88),
@@ -316,6 +323,10 @@ export function fighter(
   return {
     root,
     head,
+    costume(i: number) {
+      material(cloth).color.set(["#994135", "#1a565e", "#323046"][i]);
+      material(belt).color.set(["#ffc479", "#abd9e5", "#d38d31"][i]);
+    },
     reset() {
       advance = 0;
       lean = 0;
@@ -327,6 +338,18 @@ export function fighter(
         state.target.z = 0.39;
         state.target.roll = 0;
       }
+    },
+    walk(cycle: number, speed: number) {
+      for (const { arm, fore, leg, knee, s } of arms) {
+        const stride = s * Math.sin(cycle) * speed;
+        knee.rotation.x = Math.max(0, Math.cos(cycle) * s) * speed * 0.66;
+        leg.rotation.set(-stride * 0.52 - knee.rotation.x * 0.54, 0, s * 0.12);
+        arm.rotation.set(stride * 0.55 - 0.1, 0, s * 0.15);
+        fore.rotation.x = -0.42 - speed * 0.28;
+      }
+      body.rotation.set(0.08 + speed * 0.12, Math.sin(cycle) * speed * 0.16, 0);
+      body.position.y += 0.054 * speed * Math.abs(Math.sin(cycle));
+      root.position.y = 0;
     },
     animate(
       t: number,
@@ -349,7 +372,7 @@ export function fighter(
         : 0;
       advance += (T.MathUtils.smoothstep(reach, 0.46, 0.68) - advance) * blend;
       const playerStrike =
-        control?.free || d.attack <= 0
+        d.attack <= 0
           ? 0
           : d.attack > 0.44
             ? 0
@@ -362,13 +385,7 @@ export function fighter(
           ? Math.sin(((0.58 - d.attack) / 0.14) * Math.PI)
           : 0;
       const strike = rival
-        ? Math.max(
-            0,
-            1 - Math.abs(d.next - 0.008) / 0.22,
-            d.beat > 0 && d.next > 1.0 && d.fade > 0.35
-              ? (d.fade - 0.35) / 0.28
-              : 0,
-          )
+        ? Math.max(0, 1 - Math.abs(d.next - 0.008) / 0.22, d.swing / 0.22)
         : playerStrike;
       const wind = rival
         ? Math.max(0, 1 - Math.abs(d.next - 0.38) / 0.34)
@@ -377,7 +394,7 @@ export function fighter(
         ? 0
         : Math.sin((Math.max(0, d.evade) * Math.PI) / 0.68);
       const hit = Math.max(0, rival ? d.recoil : d.hurt);
-      const side = rival ? d.enemySide : -d.side;
+      const side = rival ? (d.swing > 0 ? d.swingSide : d.enemySide) : -d.side;
       const readBrace =
         rival &&
         d.phase === "fight" &&
@@ -387,7 +404,7 @@ export function fighter(
       const guard = rival
         ? (!!d.cover && d.attack < 0.48) ||
           (d.notice === "Deflected" && d.fade > 0.25)
-        : d.guard && !control?.free;
+        : d.guard;
       const anyGuard = rival ? guard : d.guard;
       const blockFlash =
         (rival && d.notice === "Deflected" && d.fade > 0.25) ||
@@ -395,9 +412,7 @@ export function fighter(
       shield.visible = mix > 0.5 && (anyGuard || blockFlash || readBrace);
       if (shield.visible) {
         shield.position.x =
-          rival && d.anticipatedSide !== 0
-            ? -d.anticipatedSide * 0.14
-            : 0;
+          rival && d.anticipatedSide !== 0 ? -d.anticipatedSide * 0.14 : 0;
         const shieldScale = blockFlash
           ? 1.18
           : readBrace && !anyGuard
@@ -412,7 +427,7 @@ export function fighter(
       }
       root.position.set(
         (rival ? 1 : -1) *
-          (0.82 - 0.58 * strike - advance * 0.46 + hit * 0.36) +
+          (0.82 - Math.max(0.6 * strike, advance * 0.49) + hit * 0.36) +
           (1 - mix) * 0.19,
         0,
         (rival ? -2.5 : 0.98) * (1 - mix) + slip * d.direction * 0.48,
@@ -427,8 +442,7 @@ export function fighter(
       const isRightCross = side === -1;
       const coilScale =
         rival && d.enemyReadReason !== "alternating" ? 0.72 : 0.55;
-      const readYaw =
-        readBrace && !anyGuard ? d.anticipatedSide * 0.14 : 0;
+      const readYaw = readBrace && !anyGuard ? d.anticipatedSide * 0.14 : 0;
       body.rotation.set(
         0.08 +
           (anyGuard ? 0.14 : 0) +
@@ -442,11 +456,19 @@ export function fighter(
           readYaw,
         0.02 * Math.sin(t * 2) + slip * d.direction * 0.18 + lean * 0.25,
       );
-      arms.forEach(({ arm, fore, s }, index) => {
+      arms.forEach(({ arm, fore, s, leg, knee, streak }, index) => {
+        knee.rotation.x = 0;
+        leg.rotation.set(
+          -s * 0.2 - strike * s * side * 0.19,
+          0,
+          s * (0.26 + strike * 0.11),
+        );
         const reach = side === s ? strike : 0;
+        streak.visible = reach > 0.12;
+        streak.material.opacity = 0.56 * reach;
+        streak.scale.set(reach, reach * 1.25, reach);
         const chamber = side === s ? wind : 0;
-        const braceArm =
-          readBrace && s === -d.anticipatedSide ? 0.38 : 0;
+        const braceArm = readBrace && s === -d.anticipatedSide ? 0.38 : 0;
         const offGuard = guard || (side !== s && strike > 0.1);
         arm.rotation.set(
           -0.19 -
@@ -474,9 +496,18 @@ export function fighter(
           for (const key of ["x", "y", "z", "roll"] as const)
             state.target[key] += (tracked[key] - state.target[key]) * blend;
         if (state.weight > 0.001) {
-          const pose = solveArm(state.target, s);
-          arm.quaternion.slerp(pose.upper, state.weight);
-          fore.quaternion.slerp(pose.lower, state.weight);
+          const pose = solveArm(
+            {
+              ...state.target,
+              z: state.target.z + reach * 0.23,
+              y: state.target.y + reach * 0.065,
+            },
+            s,
+          );
+          const influence =
+            state.weight * (1 - 0.38 * reach - (guard ? 0.25 : 0));
+          arm.quaternion.slerp(pose.upper, influence);
+          fore.quaternion.slerp(pose.lower, influence);
         }
       });
       tails.forEach((tail, i) =>

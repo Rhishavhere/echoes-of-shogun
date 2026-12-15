@@ -234,25 +234,14 @@ export function world(scene: T.Scene) {
           0.037,
         );
     }
-    put(
-      lanternRoof,
-      roof,
-      x,
-      y + 1.66,
-      z,
-      1,
-      1,
-      1,
-      0,
-      0.785,
-    );
+    put(lanternRoof, roof, x, y + 1.66, z, 1, 1, 1, 0, 0.785);
     put(rock, dark, x, y + 1.82, z, 0.08, 0.12, 0.08);
     const light = new T.Mesh(box, lampMat);
     light.scale.set(0.37, 0.51, 0.37);
     light.position.set(x, y + 1.23, z);
     scene.add(light);
     glow(x, y + 1.23, z + 0.26, 2.9, "#ff761d", 0.94);
-    if (z > -7) {
+    if (z > -7 && z < 5) {
       const l = new T.PointLight(0xff7520, 8, 4);
       l.position.set(x, y + 1.18, z);
       scene.add(l);
@@ -461,6 +450,129 @@ export function world(scene: T.Scene) {
     put(rock, "#143447", x, 5 + r() * 3, z, 2, 1.2, 2);
     put(rock, "#223448", x, 0, z, 1.2, r(), 1.2);
   }
+  // The upper road, cedar groves and river crossing.
+  gate(0, 0, 38, 1.87);
+  gate(0, 0, 55, 1.8);
+  put(box, "#214957", 0, -0.33, 35, 86, 0.43, 64);
+  for (let i = 0; i < 120; i++) {
+    const z = 5.46 + i * 0.5,
+      bridge = z > 13 && z < 30;
+    if (bridge)
+      put(box, i % 3 ? "#854937" : "#773f32", 0, -0.075, z, 6.48, 0.15, 0.486);
+    else
+      for (let j = -2; j <= 2; j++)
+        put(
+          box,
+          ["#465766", "#52646b", "#405266", "#485769"][Math.floor(r() * 4)],
+          j * 1.32,
+          -0.076,
+          z,
+          1.305,
+          0.15,
+          0.493,
+        );
+    for (const a of [-1, 1]) {
+      if (bridge) {
+        if (i % 4 === 0) {
+          put(box, red, 3.15 * a, 0.48, z, 0.18, 1.18, 0.18);
+          put(pole, gold, 3.15 * a, 1.12, z, 0.24, 0.14, 0.24);
+        }
+        for (const h of [0.4, 0.91])
+          put(box, red, 3.15 * a, h, z, 0.115, 0.13, 0.505);
+        put(
+          box,
+          "#84ada3",
+          a * (3.4 + r() * 12),
+          -0.105,
+          z,
+          0.1 + r() * 2,
+          0.01,
+          0.054,
+        );
+      } else {
+        const x = a * (4.3 + r() * 4);
+        put(rock, "#26474a", x, 0.1, z, 1 + r(), 0.26 + r(), 1.1);
+        if (i % 4 === 0) {
+          put(pole, dark, x, 3.8, z, 0.42, 8, 0.48, a * 0.13);
+          for (let n = 0; n < 10; n++)
+            put(
+              rock,
+              ["#881f2b", "#d74224", "#ee7624", "#a53227"][n % 4],
+              x - a * 0.5 + r() * 3 - 1.5,
+              5 + r() * 2,
+              z + r() * 2,
+              1 + r(),
+              0.5 + r() * 0.6,
+              1 + r(),
+            );
+        }
+      }
+      if (i % 2 === 0) {
+        const x = a * (10 + r() * 14);
+        put(pole, "#1b303e", x, 6, z, 0.64, 14, 0.64);
+        put(rock, "#153147", x, 6 + r() * 4, z, 3, 4, 3);
+      }
+      for (let j = 0; j < 3; j++)
+        put(
+          leaf,
+          j ? "#ef6e27" : "#ffd883",
+          a * (1.5 + r() * 1.56),
+          0.01,
+          z + r(),
+          0.084,
+          0.013,
+          0.045,
+          0,
+          r() * 6,
+        );
+    }
+  }
+  for (const sign of [-1, 1])
+    for (const z of [8, 13, 18, 25, 30, 36, 45, 52, 59])
+      lantern(sign * 3.26, 0, z);
+  for (let i = 0; i < 5; i++) {
+    const w = 5.6 - i * 0.72,
+      y = 1 + i * 2.2;
+    put(box, dark, -10, y, 14, w, 2.2, w);
+    for (let j = -2; j <= 2; j++)
+      put(
+        box,
+        gold,
+        -10 + j * w * 0.155,
+        y,
+        14 + w * 0.502,
+        w * 0.09,
+        0.81,
+        0.06,
+      );
+    for (let j = 0; j < 5; j++)
+      put(
+        box,
+        roof,
+        -10,
+        y + 0.81 + j * 0.16,
+        14,
+        w + 2 - j * 0.5,
+        0.19,
+        w + 2 - j * 0.5,
+      );
+  }
+  const marker = new T.Group();
+  scene.add(marker);
+  for (const size of [0.18, 0.28]) {
+    const ring = new T.Mesh(
+      new T.TorusGeometry(size, 0.014, 5, 4),
+      new T.MeshBasicMaterial({ color: 0xffde83, fog: false }),
+    );
+    marker.add(ring);
+  }
+  const halo = new T.Mesh(
+    new T.RingGeometry(1.39, 1.43, 64),
+    new T.MeshBasicMaterial({ color: 0xffce64, side: T.DoubleSide }),
+  );
+  halo.rotation.x = -Math.PI / 2;
+  halo.position.y = 0.017;
+  scene.add(halo);
   const mat = new T.MeshLambertMaterial({
     flatShading: true,
   });
@@ -478,7 +590,14 @@ export function world(scene: T.Scene) {
     return [r() * 14 - 7, r() * 8, r() * 10 - 8, 0.5 + r()];
   });
   scene.add(drift);
-  return (t: number) => {
+  return (t: number, zFocus = 0, goal?: number) => {
+    marker.visible = halo.visible = goal !== undefined;
+    marker.position.set(0, 1.7 + 0.12 * Math.sin(t * 3), goal ?? 0);
+    halo.position.z = goal ?? 0;
+    marker.children[0].rotation.z = t;
+    drift.position.z = zFocus;
+    moon.position.z = zFocus - 35;
+
     for (let i = 0; i < seeds.length; i++) {
       const seedRow = seeds[i];
       const x = seedRow[0],

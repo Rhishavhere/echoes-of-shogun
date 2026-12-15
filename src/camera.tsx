@@ -11,7 +11,10 @@ import {
   type PoseLandmarks,
   type VisionBackend,
 } from "./openvino-client";
-import { clearMotion, motion } from "./practice";
+function clearMotion() {
+  motion.lean = motion.drop = 0;
+}
+import { motion } from "./practice";
 import { motionDebug, motionDebugEnabled } from "./motion-debug";
 
 const CAMERA_SAMPLE_INTERVAL_MS = 50;
@@ -106,7 +109,13 @@ function drawPoseOverlay(
           ? "#ff6d4d"
           : "#e9f6ff";
     ctx.beginPath();
-    ctx.arc(pt.x * w, pt.y * h, key.includes("Wrist") ? 6 : 4.5, 0, Math.PI * 2);
+    ctx.arc(
+      pt.x * w,
+      pt.y * h,
+      key.includes("Wrist") ? 6 : 4.5,
+      0,
+      Math.PI * 2,
+    );
     ctx.fill();
   }
 }
@@ -151,7 +160,17 @@ export function Camera({
   const debugRef = useRef(debug);
   debugRef.current = debug;
   const showDiagRef = useRef(debug || motionDebugEnabled);
-  const [backend, setBackend] = useState<VisionBackend>("classic");
+  useEffect(
+    () => () => {
+      clearMotion();
+    },
+    [],
+  );
+  const [backend, setBackend] = useState<VisionBackend>(
+    document.querySelector('meta[name="pose-worker"]')
+      ? "openvino-cpu"
+      : "classic",
+  );
   const isOpenVino = backend !== "classic";
   const isOpenVinoRef = useRef(isOpenVino);
   isOpenVinoRef.current = isOpenVino;
@@ -167,7 +186,7 @@ export function Camera({
     openvinoVersion: string;
   } | null>(null);
   const [count, countDown] = useState(0);
-  const [body, track] = useState(false);
+  const body = true;
   const bodyRef = useRef(body);
   bodyRef.current = body;
   const [ready, setReady] = useState(false);
@@ -376,10 +395,24 @@ export function Camera({
     status("Connecting OpenVINO worker");
 
     // Small delay ensures browser getUserMedia has released the camera handle.
+    const opened = performance.now();
+    const watch = setInterval(() => {
+      if (
+        active &&
+        performance.now() - (lastPacketAt || opened) >
+          (lastPacketAt ? 3500 : 16000)
+      ) {
+        setFallbackNotice("Pose stream stalled · using Classic");
+        invalidateCalibration("Recalibrate");
+        setBackend("classic");
+      }
+    }, 500);
     const connectDelay = setTimeout(() => {
       if (!active) return;
       ovClient.current = new OpenVinoClient(
-        OPENVINO_WS_URL,
+        document.querySelector('meta[name="pose-worker"]')
+          ? "ws://127.0.0.1:4284"
+          : OPENVINO_WS_URL,
         backendDeviceMode(backendRef.current),
         {
           onReady(msg) {
@@ -402,18 +435,16 @@ export function Camera({
           },
           onError(message) {
             if (!active) return;
-            setFallbackNotice(
-              `${message} · fell back to Classic Camera Zones (JS)`,
-            );
+            setFallbackNotice(`${message} · fell back to Classic camera`);
             motion.vision = null;
             setBackend("classic");
-            invalidateCalibration("OpenVINO camera error · Classic Camera Zones");
+            invalidateCalibration(
+              "OpenVINO camera error · Classic Camera Zones",
+            );
           },
           onUnavailable(reason) {
             if (!active) return;
-            setFallbackNotice(
-              `${reason} · fell back to Classic Camera Zones (JS)`,
-            );
+            setFallbackNotice(`${reason} · fell back to Classic camera`);
             motion.vision = null;
             setBackend("classic");
             invalidateCalibration("OpenVINO offline · Classic Camera Zones");
@@ -456,7 +487,9 @@ export function Camera({
                 trackingStatusRef.current = "uncalibrated";
                 setTrackingStatus("uncalibrated");
               }
-              status(`OpenVINO ${packet.telemetry.activeDevice} · Align & Calibrate`);
+              status(
+                `OpenVINO ${packet.telemetry.activeDevice} · Align & Calibrate`,
+              );
               return;
             }
 
@@ -493,7 +526,8 @@ export function Camera({
                 key !== lastDiagnostic.current.key ||
                 now - lastDiagnostic.current.at >= 1000
               ) {
-                if (debugRef.current) console.info("[motion:openvino]", details);
+                if (debugRef.current)
+                  console.info("[motion:openvino]", details);
                 else motionDebug("openvino", details);
                 lastDiagnostic.current = { at: now, key };
               }
@@ -519,12 +553,14 @@ export function Camera({
               return;
             }
 
-            const input: Movement = reading.action;
+            const input: Movement = ["guard", "left", "right"].includes(
+              reading.action,
+            )
+              ? "ready"
+              : reading.action;
             motion.lean = Math.max(-1, Math.min(1, reading.offset.x / 10));
             motion.drop = Math.max(0, Math.min(1, reading.offset.y / 8));
-            motion.guard = input === "guard";
-            if (input === "left" || input === "right")
-              currentGame.strike(input === "left" ? -1 : 1);
+
             if (
               input === "duck" ||
               input === "lean left" ||
@@ -550,6 +586,7 @@ export function Camera({
 
     return () => {
       active = false;
+      clearInterval(watch);
       clearTimeout(connectDelay);
       ovClient.current?.close();
       ovClient.current = null;
@@ -700,12 +737,14 @@ export function Camera({
         return;
       }
 
-      const input: Movement = reading.action;
+      const input: Movement = ["guard", "left", "right"].includes(
+        reading.action,
+      )
+        ? "ready"
+        : reading.action;
       motion.lean = Math.max(-1, Math.min(1, reading.offset.x / 10));
       motion.drop = Math.max(0, Math.min(1, reading.offset.y / 8));
-      motion.guard = input === "guard";
-      if (input === "left" || input === "right")
-        game.strike(input === "left" ? -1 : 1);
+
       if (input === "duck" || input === "lean left" || input === "lean right")
         game.dodge(input === "duck" ? 0 : input === "lean left" ? -1 : 1);
 
@@ -755,7 +794,7 @@ export function Camera({
     }
     const frame = latest.current;
     if (!frame) return;
-    invalidateCalibration("Hold still · keep both hand zones clear");
+    invalidateCalibration("Hold still and face forward");
     latest.current = frame;
     if (body) countDown(CAMERA_RECENTER_COUNTDOWN_SECONDS);
     else calibrate(frame);
@@ -775,8 +814,8 @@ export function Camera({
         {(
           [
             ["openvino-gpu", "OpenVINO · Intel GPU"],
-            ["openvino-cpu", "OpenVINO · Intel CPU"],
-            ["classic", "Classic Camera Zones (JS)"],
+            ["openvino-cpu", "OpenVINO · CPU"],
+            ["classic", "Classic camera"],
           ] as const
         ).map(([id, text]) => (
           <button
@@ -796,7 +835,9 @@ export function Camera({
       {isOpenVino && (ovTelemetry || ovMeta) && (
         <div className="openvino-badge" aria-live="polite">
           <span>
-            {ovTelemetry?.fullDeviceName ?? ovMeta?.fullDeviceName ?? "Intel OpenVINO"}
+            {ovTelemetry?.fullDeviceName ??
+              ovMeta?.fullDeviceName ??
+              "Intel OpenVINO"}
           </span>
           <small>
             {ovTelemetry
@@ -862,24 +903,13 @@ export function Camera({
         <>
           <p>
             {isOpenVino
-              ? "Stand in view of the camera to calibrate. Punch with either wrist, raise both hands to guard, or lean/duck."
-              : "Keep hands clear of the boxes to calibrate. Reach into either box to strike or both to guard."}
+              ? "Stand centered with your shoulders in frame. Lean or duck to evade. Phones control strikes and guards."
+              : "Center your face, then lean or duck to evade. Use phones or keyboard to attack and guard."}
           </p>
-          <label>
-            <input
-              type="checkbox"
-              checked={body}
-              onChange={() => {
-                invalidateCalibration("Tracking mode changed · recalibrate");
-                track(!body);
-              }}
-            />{" "}
-            Track lean and duck
-          </label>
+
           {body && (
             <p className="hint">
-              Fit your face in the oval before calibration. Lean or dip, then
-              recenter.
+              Keep your face in view. Lean or dip, then recenter.
             </p>
           )}
           <div>
@@ -894,16 +924,14 @@ export function Camera({
           </div>
           {calibrated && ready && trackingStatus === "ok" && (
             <button className="brush" onClick={begin}>
-              Begin duel
+              Begin story
             </button>
           )}
         </>
       )}
       {!setup && !cameraError && (
         <div className="camera-controls">
-          <small>
-            Hold still and clear the boxes to take a new neutral frame.
-          </small>
+          <small>Hold still and face forward to recenter.</small>
           <button disabled={!ready} onClick={() => calibrate()}>
             Recalibrate now
           </button>

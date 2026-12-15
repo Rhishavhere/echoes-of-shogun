@@ -1,3 +1,4 @@
+import { road } from "./road";
 import { Character } from "./character";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -47,15 +48,41 @@ function start() {
   enable();
   cancelEndSound();
   (document.activeElement as HTMLElement | null)?.blur?.();
+  road.reset();
   resetFighters?.();
   d.start();
+  d.chapter = road.active ? road.index : 2;
   blocking = false;
   tone(142, 44, 1.5, 0.5);
   tone(472, 470, 2);
 }
+let traveling = false;
+function journey(index = 0) {
+  start();
+  road.begin(index);
+  d.phase = "travel";
+  tone(220, 219, 4, 0.21);
+}
+function proceed() {
+  road.reset();
+  if (!road.active) return start();
+  if (!d.hp) {
+    road.fall = 0;
+    start();
+  } else if (road.index < 2) journey(road.index + 1);
+  else {
+    road.active = false;
+    d.phase = "menu";
+    clearMotion();
+  }
+}
 function pause() {
-  if (d.phase === "fight") d.phase = "paused";
-  else if (d.phase === "paused") d.phase = "fight";
+  road.reset();
+  if (d.phase === "travel" || d.phase === "fight")
+    traveling = d.phase === "travel";
+
+  if (d.phase === "fight" || d.phase === "travel") d.phase = "paused";
+  else if (d.phase === "paused") d.phase = traveling ? "travel" : "fight";
   blocking = false;
 }
 function renderScene(canvas: HTMLCanvasElement, update: () => void) {
@@ -135,6 +162,23 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     let ticks = 0;
     while (acc >= 1 / 60) {
       if (preview) advancePractice(1 / 60, blocking || motion.guard);
+      if (d.phase === "travel") {
+        const before = road.clock,
+          step = road.cycle;
+        if (road.tick(1 / 60)) {
+          start();
+        }
+        if (Math.floor(before / 1.5) !== Math.floor(road.clock / 1.5)) {
+          const n = [196, 294, 330, 392, 440, 330, 294, 247][
+            Math.floor(road.clock / 1.5) % 8
+          ];
+          tone(n, n * 0.998, 2.7, 0.115);
+          tone(n / 2, n / 2, 3, 0.1);
+        }
+        if (Math.floor(step / Math.PI) !== Math.floor(road.cycle / Math.PI))
+          tone(94, 36, 0.1, 0.14);
+      }
+      if (d.phase === "end" && road.active) road.fall += 1 / 60;
       d.tick(1 / 60, blocking || motion.guard);
       acc -= 1 / 60;
       ticks++;
@@ -157,6 +201,11 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       }
     }
     if (prevPhase !== "end" && d.phase === "end") {
+      if (road.active && road.index === 2 && d.hp) {
+        tone(147, 146, 6, 0.36);
+        tone(293, 294, 5, 0.22);
+        tone(732, 727, 3, 0.12);
+      }
       cancelEndSound();
       endTimer = setTimeout(() => {
         endTimer = undefined;
@@ -164,7 +213,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       }, 180);
     }
     prevPhase = d.phase;
-    if (d.next < 0.67 && !bell) {
+    if (d.phase === "fight" && d.next < 0.67 && !bell) {
       tone(335, 300, 0.54);
       bell = true;
     }
@@ -175,7 +224,22 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
         : d.phase === "intro"
           ? T.MathUtils.smootherstep(d.time, 0, 1.5)
           : 1;
-    drift(elapsed);
+    const walking = d.phase === "travel" || (d.phase === "paused" && traveling);
+    const stage = road.active ? road.chapter.z : 0;
+    arena.position.z = walking ? road.z : stage;
+    drift(
+      elapsed,
+      arena.position.z,
+      walking && !road.cinematic ? stage : undefined,
+    );
+    const dusk = T.MathUtils.smoothstep(arena.position.z, 5, 50);
+    (scene.fog as T.FogExp2).color
+      .setHex(0x4885a2)
+      .lerp(new T.Color(0x343352), dusk);
+    scene.background = (scene.background as T.Color)
+      .setHex(0x86bed2)
+      .lerp(new T.Color(0x8b647a), dusk);
+
     player.animate(
       elapsed,
       preview ? practice : d,
@@ -202,6 +266,7 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       );
     }
     guardian.root.visible = !preview;
+    guardian.costume(road.active ? road.index : 2);
     guardian.animate(elapsed, d, mix);
     arena.rotation.y = view.side ? 0 : (mix * Math.PI) / 2;
     const follow = view.side ? 0 : mix;
@@ -235,6 +300,43 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       );
       cam.rotation.set(-0.071, 0, 0);
     }
+    cam.position.z += stage;
+    guardian.root.rotation.x = 0;
+    player.root.rotation.x = 0;
+    if (walking) {
+      guardian.root.visible = false;
+      arena.rotation.y = 0;
+      player.root.position.set(road.x, 0, 0);
+      player.root.rotation.y = Math.PI + road.heading;
+      player.walk(road.cycle, road.speed);
+      const cut = 1 - T.MathUtils.smootherstep(road.clock, 0, 6);
+      cam.position.set(
+        road.x * 0.82 + 0.54 + cut * 3.3,
+        2.04 + cut * 3.05 + 0.025 * Math.sin(road.cycle * 2) * road.speed,
+        road.z + 3.5 + cut * 1.85,
+      );
+      cam.lookAt(road.x * 0.71, 1.03 + cut * 0.54, road.z - 1.14 - cut * 5);
+    } else if (road.active && d.phase === "intro" && !view.side) {
+      arena.rotation.y = Math.PI / 2;
+      guardian.root.position.set(0.82 + 3.8 * (1 - mix), 0, 0);
+      guardian.root.rotation.y = -Math.PI / 2;
+      guardian.walk(d.time * 11, 1 - mix);
+      player.root.position.set(-0.82, 0, 0);
+      player.root.rotation.y = Math.PI / 2;
+      cam.position.set(
+        2.06 * mix + 0.53 * (1 - mix),
+        1.95 - 0.94 * (1 - mix),
+        stage + 2.66 + 1.6 * (1 - mix),
+      );
+      cam.lookAt(0, 1.13, stage - 1.6 * (1 - mix));
+    } else if (road.active && d.phase === "end") {
+      const lost = d.hp ? guardian : player,
+        p = T.MathUtils.smootherstep(road.fall, 0, 1.25);
+      lost.root.rotation.x = -1.48 * p;
+      lost.root.position.y = 0.21 * p;
+      cam.position.y += 0.6 * p;
+      cam.lookAt(0, 1, stage);
+    }
     sparks.visible =
       d.impact > 0 && d.phase === "fight" && d.notice !== "Evaded";
     if (sparks.visible) {
@@ -254,7 +356,9 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
         const a = i * 2.4,
           r = 0.08 + p * (0.26 + (i % 5) * 0.096);
         particle.position.set(
-          (d.notice === "Hit" || d.notice === "Clipped" || d.notice === "Guarded"
+          (d.notice === "Hit" ||
+          d.notice === "Clipped" ||
+          d.notice === "Guarded"
             ? -0.47
             : 0.47) +
             Math.cos(a) * r,
@@ -304,6 +408,10 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       frames = 0;
     }
     const ui = [
+      road.index,
+      road.cinematic,
+      Math.ceil(road.distance),
+      road.fall >= 1.6,
       debugOverlay ? fps : 0,
       debugOverlay ? renderStats.calls : 0,
       debugOverlay && motion.vision
@@ -329,8 +437,10 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
       const windowMs = now - timing.started;
       motionDebug("render", {
         windowMs: Math.round(windowMs),
-        frameHz: Number((timing.frames * 1000 / windowMs).toFixed(1)),
-        averageFrameMs: Number((timing.totalFrameMs / timing.frames).toFixed(2)),
+        frameHz: Number(((timing.frames * 1000) / windowMs).toFixed(1)),
+        averageFrameMs: Number(
+          (timing.totalFrameMs / timing.frames).toFixed(2),
+        ),
         maxFrameMs: Number(timing.maxFrameMs.toFixed(2)),
         drawCalls: totalCalls,
         triangles: totalTriangles,
@@ -395,7 +505,8 @@ function App() {
     const onLost = () => setError(true);
     const onBlur = () => {
       blocking = false;
-      if (d.phase === "fight") pause();
+      road.reset();
+      if (d.phase === "fight" || d.phase === "travel") pause();
     };
     el.addEventListener("webglcontextlost", onLost);
     window.addEventListener("blur", onBlur);
@@ -408,6 +519,14 @@ function App() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.repeat || error) return;
+      if (d.phase === "travel") {
+        if (e.code === "Enter" || e.code === "Space") {
+          road.clock = Math.max(road.clock, 6);
+          e.preventDefault();
+        }
+        if (["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code))
+          road.keys.add(e.code);
+      }
       if (e.code === "F3") {
         setDebug((v) => !v);
         return;
@@ -418,15 +537,13 @@ function App() {
         else pause();
         return;
       }
-      if (help || (camera && !character && d.phase === "menu")) return;
+      if (help || (camera && d.phase === "menu")) return;
       const actor = character && d.phase === "menu" ? practice : d;
       if (e.code === "Enter" && !(e.target instanceof HTMLButtonElement)) {
-        if (d.phase === "end" && camera) {
-          d.phase = "menu";
-          setCamera(true);
-          setCharacter(false);
-        } else if ((d.phase === "menu" && !character) || d.phase === "end")
-          start();
+        if (d.phase === "end" && (!road.active || road.fall >= 1.6)) {
+          if (road.active && d.hp && road.index === 2) leave();
+          proceed();
+        } else if (d.phase === "menu" && !character) journey();
         else if (d.phase === "paused") pause();
       }
       if (actor.phase !== "fight") return;
@@ -442,12 +559,13 @@ function App() {
           (motion.selection === 1 && e.code === "KeyJ"))
       )
         return;
-      if (!motion.free && (e.code === "KeyJ" || e.code === "KeyK"))
+      if (e.code === "KeyJ" || e.code === "KeyK")
         actor.strike(e.code === "KeyJ" ? -1 : 1);
       if (e.code === "KeyA" || e.code === "KeyD")
         actor.dodge(e.code === "KeyA" ? -1 : 1);
     }
     function up(e: KeyboardEvent) {
+      road.keys.delete(e.code);
       if (e.code === "Space") blocking = false;
     }
     window.addEventListener("keydown", key);
@@ -458,7 +576,7 @@ function App() {
     };
   }, [help, camera, error, character]);
   const menu = d.phase === "menu",
-    end = d.phase === "end",
+    end = d.phase === "end" && (!road.active || road.fall >= 1.6),
     paused = d.phase === "paused";
   return (
     <>
@@ -471,8 +589,52 @@ function App() {
       >
         <span>First person</span>
       </div>
-      <div className={menu ? "shade menu" : "shade"} />
-      {character && menu && (
+      <div
+        className={menu ? "shade menu" : "shade"}
+        onPointerDown={(e) => {
+          if (d.phase === "travel") {
+            if (road.cinematic) {
+              road.clock = 6;
+              return;
+            }
+            e.currentTarget.setPointerCapture(e.pointerId);
+            road.keys.add("Mouse");
+            road.mouse = (e.clientX / innerWidth - 0.5) * 2;
+          } else if (d.phase === "fight") d.strike(e.button === 2 ? 1 : -1);
+        }}
+        onPointerMove={(e) => {
+          if (road.keys.has("Mouse"))
+            road.mouse = (e.clientX / innerWidth - 0.5) * 2;
+        }}
+        onLostPointerCapture={() => {
+          road.keys.delete("Mouse");
+          road.mouse = 0;
+        }}
+        onContextMenu={(e) => e.preventDefault()}
+      />
+      {d.phase === "travel" &&
+        (road.cinematic ? (
+          <div className="film" key={road.index}>
+            <small>Chapter {["I", "II", "III"][road.index]}</small>
+            <h2>{road.chapter.title}</h2>
+            <p>{road.chapter.line}</p>
+            <small>Enter to skip</small>
+          </div>
+        ) : (
+          <>
+            <div className="objective">
+              <small>
+                ◆　{road.chapter.title}　·　{Math.ceil(road.distance)} m
+              </small>
+            </div>
+            <div className="keys">
+              W A S D　/　Hold mouse to steer　/　Slide either phone pad　
+              ·　Esc Pause
+            </div>
+          </>
+        ))}
+
+      {character && !camera && menu && (
         <div className="angles views">
           {["Front", "Side", "Back view"].map((name, i) => (
             <button
@@ -488,36 +650,42 @@ function App() {
           ))}
         </div>
       )}
-      {!camera && ((character && menu) || controllers) && (
+      {((character && menu) || controllers) && (
         <Character
           game={menu ? practice : d}
-          setup={menu}
+          setup={menu && !camera}
           close={leave}
           webcam={() => {
-            setControllers(false);
+            setControllers(true);
             setCamera(true);
           }}
           begin={() => {
             setCharacter(false);
             setControllers(true);
-            start();
+            journey();
           }}
         />
       )}
-      {camera && !end && (
-        <Camera
-          game={menu ? practice : d}
-          setup={menu}
-          debug={debug}
-          begin={() => {
-            setCharacter(false);
-            start();
-          }}
-          close={() => {
-            setCamera(false);
-            if (!menu) setCharacter(false);
-          }}
-        />
+      {camera && (
+        <div
+          hidden={
+            paused || phase === "end" || (phase === "travel" && road.cinematic)
+          }
+        >
+          <Camera
+            game={menu ? practice : d}
+            setup={menu}
+            debug={debug}
+            begin={() => {
+              setCharacter(false);
+              journey();
+            }}
+            close={() => {
+              setCamera(false);
+              if (!menu) setCharacter(false);
+            }}
+          />
+        </div>
       )}
       {menu && !camera && !character && (
         <main>
@@ -538,41 +706,40 @@ function App() {
             Echoes<span>of the</span>Shogun
           </h1>
           <div className="choices">
-            <button className="brush" onClick={start}>
-              Begin duel <b>⟶</b>
+            <button className="brush" onClick={() => journey()}>
+              Begin story　⟶
             </button>
-            <button onClick={() => setCharacter(true)}>Character</button>
+            <button onClick={() => setCharacter(true)}>
+              Character · Motion setup
+            </button>
             <br />
+            <button onClick={start}>Quick duel</button>
             <button onClick={() => setHelp(true)}>How to play</button>
-            <br />
-            <button
-              onClick={() => {
-                setCharacter(false);
-                setCamera(true);
-              }}
-            >
-              Camera zones
-            </button>
           </div>
         </main>
       )}
-      {!menu && !end && (
+      {(phase === "fight" || phase === "intro") && (
         <>
           <header className={view.inset ? "compact" : ""}>
-            {["Wanderer", "Guardian"].map((name, i) => (
-              <div key={name}>
-                {name}
-                <div className="bar">
-                  <div style={{ width: (i ? d.enemy : d.hp) + "%" }} />
+            {["Wanderer", road.active ? road.chapter.foe : "Guardian"].map(
+              (name, i) => (
+                <div key={name}>
+                  {name}
+                  <div className="bar">
+                    <div style={{ width: (i ? d.enemy : d.hp) + "%" }} />
+                  </div>
                 </div>
-              </div>
-            ))}
+              ),
+            )}
           </header>
           <div className="warning">
             {d.phase === "intro"
-              ? "Shrine duel"
+              ? road.active
+                ? road.chapter.foe
+                : "Shrine duel"
               : d.next < 0.67
-                ? "Incoming"
+                ? "Incoming · " +
+                  (d.enemySide === 1 ? "lean left" : "lean right")
                 : d.fade > 0
                   ? d.notice
                   : d.guard
@@ -591,7 +758,10 @@ function App() {
               </p>
             )}
             {motion.free ? (
-              <>Reach to strike　 Raise hand to guard　 </>
+              <>
+                Reach to strike · Raise hand to guard · Lean or dip with
+                camera　{" "}
+              </>
             ) : (
               <>
                 <kbd>J</kbd>
@@ -623,7 +793,11 @@ function App() {
                   : paused
                     ? "Paused"
                     : d.hp
-                      ? "Victory"
+                      ? road.active
+                        ? road.index === 2
+                          ? "Daybreak"
+                          : road.chapter.title
+                        : "Victory"
                       : "Defeat"}
             </h2>
             {paused && (
@@ -659,6 +833,11 @@ function App() {
             ) : help ? (
               <>
                 <p>
+                  Follow the diamond with WASD, hold the mouse to steer or slide
+                  either phone pad. Pair phones in Character, then add camera
+                  evasion.
+                </p>
+                <p>
                   <kbd>J</kbd> Left strike　　 <kbd>K</kbd> Right strike
                 </p>
                 <p>
@@ -674,6 +853,9 @@ function App() {
             ) : end ? (
               <>
                 <p>
+                  {road.active && !!d.hp && (
+                    <span className="storyline">{road.chapter.after}</span>
+                  )}
                   {d.hits} of {d.left + d.right} strikes landed　·　
                   {d.guards} blocked　·　{d.dodges} evaded
                   {d.counters > 0 || d.deflections > 0
@@ -688,8 +870,8 @@ function App() {
                 )}
                 {!d.memoryPersistent && (
                   <p className="memory-warning">
-                    Cross-fight learning is session-only because browser
-                    storage is unavailable.
+                    Cross-fight learning is session-only because browser storage
+                    is unavailable.
                   </p>
                 )}
                 <p>{d.advice}</p>
@@ -702,23 +884,28 @@ function App() {
                   onClick={() => {
                     setHelp(false);
                     if (paused) pause();
-                    else if (end && camera) {
-                      d.phase = "menu";
-                      setCamera(true);
-                      setCharacter(false);
-                    } else start();
+                    else if (end) {
+                      if (road.active && d.hp && road.index === 2) leave();
+                      proceed();
+                    } else journey();
                   }}
                 >
                   {paused
                     ? "Resume"
                     : end
-                      ? camera
-                        ? "Set up rematch"
+                      ? road.active
+                        ? d.hp
+                          ? road.index === 2
+                            ? "Return home"
+                            : "Continue"
+                          : "Retry duel"
                         : "Rematch"
-                      : "Begin duel"}
+                      : "Begin story"}
                 </button>
                 <button
                   onClick={() => {
+                    road.active = false;
+                    leave();
                     cancelEndSound();
                     setHelp(false);
                     setControllers(false);

@@ -1,3 +1,4 @@
+import { road } from "./road";
 import { useEffect, useRef, useState } from "react";
 import { clearMotion, motion } from "./practice";
 import { HandControls } from "./controls";
@@ -72,8 +73,14 @@ export function Character({
     if (ws) {
       ws.onmessage = (e) => {
         if (!active) return;
-        const { i, code, connected, values, relayDiag } = JSON.parse(e.data);
+        const { i, code, connected, values, walk, relayDiag } = JSON.parse(
+          e.data,
+        );
         if (i !== 0 && i !== 1) return;
+        if (walk) {
+          road.pad(i, walk);
+          return;
+        }
         if (validSample(values)) {
           const receivedAt = performance.now();
           last[i] = receivedAt;
@@ -139,6 +146,7 @@ export function Character({
           }
           if (
             actor.current.phase === "fight" ||
+            actor.current.phase === "travel" ||
             actor.current.phase === "intro" ||
             actor.current.phase === "paused"
           )
@@ -225,7 +233,7 @@ export function Character({
       </p>
       {error && <p>Relay disconnected. Reload to reconnect.</p>}
       <p className="hint">No phone connected? Test with J / K and Space.</p>
-      <button onClick={webcam}>Enable camera</button>
+      <button onClick={webcam}>Add camera evasion</button>
       <button
         className="brush"
         onClick={() => {
@@ -234,7 +242,7 @@ export function Character({
           begin();
         }}
       >
-        Begin duel
+        Begin story
       </button>
       <button onClick={close}>Back</button>
     </div>

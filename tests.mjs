@@ -101,7 +101,10 @@ test("memory storage failures safely fall back to session-only learning", () => 
   };
   assert.equal(memoryStorageAvailable(null), false);
   assert.equal(memoryStorageAvailable(unavailable), false);
-  assert.equal(saveMemory(createEmptyMemory(), MEMORY_STORAGE_KEY, null), false);
+  assert.equal(
+    saveMemory(createEmptyMemory(), MEMORY_STORAGE_KEY, null),
+    false,
+  );
   assert.equal(
     saveMemory(createEmptyMemory(), MEMORY_STORAGE_KEY, unavailable),
     false,
@@ -187,13 +190,7 @@ test("n-gram predictions use live G/E context and read outcome feedback", () => 
   const transitions = {
     "L→G→E": { left: 0, right: 5, guard: 0, evade: 0 },
   };
-  const trusted = predictNextStrike(
-    ["L", "G", "E"],
-    0,
-    0,
-    transitions,
-    memory,
-  );
+  const trusted = predictNextStrike(["L", "G", "E"], 0, 0, transitions, memory);
   const cautiousMemory = {
     ...memory,
     readCorrect: 0,
@@ -256,8 +253,7 @@ test("zone differences normalize room brightness and exposure changes", () => {
 test("zone debounce, release, strikes and two-zone guard", () => {
   const pixels = new Uint8ClampedArray(96 * 60 * 4),
     base = pixels.slice();
-  for (let y = 12; y < 42; y++)
-    pixels.fill(255, y * 384, (y * 96 + 28) * 4);
+  for (let y = 12; y < 42; y++) pixels.fill(255, y * 384, (y * 96 + 28) * 4);
   assert.deepEqual(difference(pixels, base), [1, 0]);
   const z = new Zones();
   for (let i = 0; i < 3; i++) z.read(0, 0);
@@ -389,19 +385,7 @@ const sample = (
   y = 0,
   alpha = 0,
   gamma = 0,
-) => [
-  epoch,
-  ms,
-  alpha,
-  beta,
-  gamma,
-  x,
-  y,
-  z,
-  0,
-  0,
-  0,
-];
+) => [epoch, ms, alpha, beta, gamma, x, y, z, 0, 0, 0];
 test("sensor packets reject malformed, stale and extreme readings", () => {
   const arm = new SensorArm();
   assert.ok(validSample(sample(1)));
@@ -743,7 +727,12 @@ test("OpenVinoPoseMapper calibrates neutral pose, triggers strikes, guard, lean/
     return {
       nose: { x: 0.5, y: 0.34, score: 0.9, ...overrides.nose },
       leftShoulder: { x: 0.4, y: 0.52, score: 0.9, ...overrides.leftShoulder },
-      rightShoulder: { x: 0.6, y: 0.52, score: 0.9, ...overrides.rightShoulder },
+      rightShoulder: {
+        x: 0.6,
+        y: 0.52,
+        score: 0.9,
+        ...overrides.rightShoulder,
+      },
       leftWrist: { x: 0.39, y: 0.72, score: 0.9, ...overrides.leftWrist },
       rightWrist: { x: 0.61, y: 0.72, score: 0.9, ...overrides.rightWrist },
     };
@@ -751,10 +740,7 @@ test("OpenVinoPoseMapper calibrates neutral pose, triggers strikes, guard, lean/
 
   const mapper = new OpenVinoPoseMapper(true);
   assert.equal(mapper.read(pose(), 0.9).status, "uncalibrated");
-  assert.equal(
-    mapper.calibrate(pose({ nose: { score: 0.1 } })),
-    false,
-  );
+  assert.equal(mapper.calibrate(pose({ nose: { score: 0.1 } })), false);
   assert.equal(mapper.calibrate(pose()), true);
 
   for (let i = 0; i < 3; i++) mapper.read(pose(), 0.9);
@@ -838,4 +824,33 @@ test("OpenVinoClient notifies unavailable fallback when worker is offline", () =
   } finally {
     globalThis.WebSocket = prevWs;
   }
+});
+
+test("guard works during strike recovery without erasing a confirmed hit", () => {
+  const d = new Duel();
+  d.phase = "fight";
+  d.strike(1);
+  advance(d, 22, false);
+  assert.equal(d.hits, 1);
+  d.next = 0.001;
+  advance(d, 1, true);
+  assert.equal(d.guards, 1);
+  assert.equal(d.hp, 100);
+});
+test("chapter one has a gentler first exchange than the marshal", () => {
+  const hp = [0, 1, 2].map((chapter) => {
+    const d = new Duel();
+    d.chapter = chapter;
+    d.phase = "fight";
+    d.strike(1);
+    advance(d, 25, false);
+    d.next = 0.001;
+    advance(d, 1, false);
+    return [d.hp, d.enemy];
+  });
+  assert.deepEqual(hp, [
+    [89, 82],
+    [85, 85],
+    [80, 88],
+  ]);
 });

@@ -5,6 +5,7 @@
   "type": "module",
   "main": "desktop.cjs",
   "scripts": {
+    "package:windows": "npm run build && powershell -ExecutionPolicy Bypass -File scripts/package.ps1",
     "dev": "node node_modules/vite/bin/vite.js",
     "build": "npm run typecheck && node node_modules/vite/bin/vite.js build --base ./ && node portable.mjs",
     "typecheck": "node node_modules/typescript/bin/tsc",

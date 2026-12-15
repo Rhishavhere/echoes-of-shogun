@@ -22,7 +22,7 @@ import {
 import { motionDebug, motionDebugEnabled } from "./motion-debug.ts";
 
 export type Side = -1 | 1;
-export type Phase = "menu" | "intro" | "fight" | "paused" | "end";
+export type Phase = "travel" | "menu" | "intro" | "fight" | "paused" | "end";
 export const STRIKE_BUFFER_SECONDS = 0.12;
 
 const emptyActions = (): ActionCounts => ({
@@ -60,6 +60,9 @@ export class Duel {
   evade = 0;
   direction = 1;
   next = 2;
+  chapter = 2;
+  swing = 0;
+  swingSide: Side = -1;
   beat = 0;
   enemySide: Side = -1;
   enemyReadReason = "alternating";
@@ -163,7 +166,9 @@ export class Duel {
   }
   consumeSounds(): string[] {
     if (!this.soundQueue.length && !this.sound) return [];
-    const list = this.soundQueue.length ? this.soundQueue.splice(0) : [this.sound];
+    const list = this.soundQueue.length
+      ? this.soundQueue.splice(0)
+      : [this.sound];
     this.sound = "";
     return list;
   }
@@ -275,11 +280,11 @@ export class Duel {
     else this.left++;
     const anticipated =
       this.bias ||
-      (pred.confidence >= LEARNING_TUNING.predictionConfidence
-        ? pred.side
-        : 0);
+      (pred.confidence >= LEARNING_TUNING.predictionConfidence ? pred.side : 0);
     this.cover =
       anticipated === side &&
+      (this.chapter === 2 ||
+        (this.left + this.right) % (4 - this.chapter) === 0) &&
       (this.left + this.right) % 4 !== 1 &&
       this.next > 0.25 &&
       this.recoil <= 0
@@ -341,13 +346,21 @@ export class Duel {
     }
     if (this.phase !== "fight") return;
     this.time += dt;
+    this.swing = Math.max(0, this.swing - dt);
     this.fade = Math.max(0, this.fade - dt);
     this.impact = Math.max(0, this.impact - dt);
     this.hurt = Math.max(0, this.hurt - dt);
     this.recoil = Math.max(0, this.recoil - dt);
     this.evade = Math.max(0, this.evade - dt);
+    if (
+      this.pendingAction?.kind === "dodge" &&
+      this.attack <= 0.24 &&
+      this.next < 0.52 &&
+      this.time <= this.pendingAction.expiresAt
+    )
+      this.attack = 0;
     this.guard =
-      blocking && this.attack <= 0 && this.evade <= 0 && this.hurt <= 0;
+      blocking && this.attack <= 0.24 && this.evade <= 0 && this.hurt <= 0;
     const old = this.attack;
     this.attack = Math.max(0, this.attack - dt);
     if (!this.practiceMode && old > 0.33 && this.attack <= 0.33) {
@@ -359,7 +372,10 @@ export class Duel {
         const counter = this.beat > 0 && this.time - this.defended < 0.72;
         if (counter) this.counters++;
         this.recordOutcome(counter ? "countered" : "hit");
-        this.enemy = Math.max(0, this.enemy - (counter ? 21 : 12));
+        this.enemy = Math.max(
+          0,
+          this.enemy - (counter ? 21 : 12) - (2 - this.chapter) * 3,
+        );
         this.recoil = 0.29;
         this.hits++;
         this.event(counter ? "Counter" : "Strike", true);
@@ -432,22 +448,26 @@ export class Duel {
         this.recordOutcome("guarded");
         this.event("Guarded", false);
       } else {
-        this.hp = Math.max(0, this.hp - 20);
+        this.hp = Math.max(0, this.hp - [11, 15, 20][this.chapter]);
         this.recordOutcome("taken");
         this.hurt = 0.34;
         this.attack = 0;
         this.cover = 0;
         this.event("Hit", true);
       }
+      this.swing = 0.22;
+      this.swingSide = this.enemySide;
       const attackIndex = this.beat++;
-      this.next = nextAttackInterval(
-        attackIndex,
-        this.memory,
-        this.guards,
-        this.counters,
-        this.dodges,
-        this.beat,
-      );
+      this.next =
+        (2 - this.chapter) * 0.23 +
+        nextAttackInterval(
+          attackIndex,
+          this.memory,
+          this.guards,
+          this.counters,
+          this.dodges,
+          this.beat,
+        );
       this.updateAttackPlan(this.beat);
     }
     if (!this.hp || !this.enemy) {

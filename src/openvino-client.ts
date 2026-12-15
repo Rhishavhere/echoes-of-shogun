@@ -217,19 +217,11 @@ export class OpenVinoPoseMapper {
     const shoulderY = (leftShoulder.y + rightShoulder.y) * 0.5;
     const leftRaised =
       leftWrist.score >= MIN_WRIST_SCORE
-        ? clamp(
-            (shoulderY + 0.28 * span - leftWrist.y) / (0.35 * span),
-            0,
-            1,
-          )
+        ? clamp((shoulderY + 0.28 * span - leftWrist.y) / (0.35 * span), 0, 1)
         : 0;
     const rightRaised =
       rightWrist.score >= MIN_WRIST_SCORE
-        ? clamp(
-            (shoulderY + 0.28 * span - rightWrist.y) / (0.35 * span),
-            0,
-            1,
-          )
+        ? clamp((shoulderY + 0.28 * span - rightWrist.y) / (0.35 * span), 0, 1)
         : 0;
     const leftOutward =
       leftWrist.score >= MIN_WRIST_SCORE
@@ -482,7 +474,9 @@ export class OpenVinoClient {
       this.connectTimer = setTimeout(() => {
         if (!this.connected && !this.closed) {
           this.close();
-          this.callbacks.onUnavailable?.("OpenVINO worker connection timed out");
+          this.callbacks.onUnavailable?.(
+            "OpenVINO worker connection timed out",
+          );
         }
       }, this.connectTimeoutMs);
 
@@ -528,7 +522,9 @@ export class OpenVinoClient {
       };
     } catch {
       this.clearTimer();
-      this.callbacks.onUnavailable?.("WebSocket unavailable for OpenVINO worker");
+      this.callbacks.onUnavailable?.(
+        "WebSocket unavailable for OpenVINO worker",
+      );
     }
   }
 

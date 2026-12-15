@@ -22,8 +22,7 @@ export function computeLuminance(
   out: Float32Array = new Float32Array(width * height),
 ): Float32Array {
   const pixels = width * height;
-  for (let p = 0, i = 0; p < pixels; p++, i += 4)
-    out[p] = luminance(frame, i);
+  for (let p = 0, i = 0; p < pixels; p++, i += 4) out[p] = luminance(frame, i);
   return out;
 }
 
