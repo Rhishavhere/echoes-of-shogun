@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
-import { Duel } from "./duel.ts";
-import { fighter, shadowTexture } from "./fighter";
-import { tiers, result, type Difficulty } from "./gauntlet.ts";
+import { Duel } from "../gameplay/duel.ts";
+import { fighter, shadowTexture } from "../rendering/fighter";
+import { tiers, result, type Difficulty } from "../gameplay/gauntlet.ts";
 import "./quick.css";
 
 // Render once from the same costumes used in combat, then release the preview context.

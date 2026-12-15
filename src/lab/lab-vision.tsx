@@ -1,13 +1,13 @@
 /// <reference types="vite/client" />
 import { useEffect, useRef, useState } from "react";
-import still from "./sun-pose.webp?inline";
+import still from "../ui/sun-pose.webp?inline";
 import {
   OpenVinoClient,
   frameEndpoint,
   type OpenVinoPosePacket,
   type PoseLandmark,
   type OpenVinoDeviceMode,
-} from "./openvino-client";
+} from "../motion/openvino-client";
 import type { LabSession } from "./lab-stage";
 
 function rig(s: LabSession, p: OpenVinoPosePacket) {

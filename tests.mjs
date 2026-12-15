@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Duel, STRIKE_BUFFER_SECONDS } from "./src/duel.ts";
+import { Duel, STRIKE_BUFFER_SECONDS } from "./src/gameplay/duel.ts";
 import {
   commitBattleToMemory,
   createEmptyMemory,
@@ -12,7 +12,7 @@ import {
   predictNextStrike,
   saveMemory,
   selectAttackSide,
-} from "./src/ai-memory.ts";
+} from "./src/gameplay/ai-memory.ts";
 
 function advance(d, n, guard = true) {
   for (let i = 0; i < n; i++) d.tick(1 / 60, guard);
@@ -225,7 +225,7 @@ test("guard and evade habits adjust guardian tempo and attack flank", () => {
   const evasive = nextAttackInterval(4, memory, 0, 0, 4, 4);
   assert.notEqual(evasive, againstGuard);
 });
-import { Zones, difference } from "./src/zones.ts";
+import { Zones, difference } from "./src/motion/zones.ts";
 test("zone differences normalize room brightness and exposure changes", () => {
   const flat = new Uint8ClampedArray(96 * 60 * 4);
   for (let p = 0; p < flat.length; p += 4)
@@ -267,7 +267,7 @@ test("zone debounce, release, strikes and two-zone guard", () => {
 });
 
 import * as THREE from "three";
-import { fighter } from "./src/fighter.ts";
+import { fighter } from "./src/rendering/fighter.ts";
 test("both eye positions stay valid during entry, the first wind-up and recovery", () => {
   const scene = new THREE.Scene();
   const player = fighter(scene, false),
@@ -287,8 +287,8 @@ test("both eye positions stay valid during entry, the first wind-up and recovery
   }
 });
 
-import { CameraMotion, PatchTracker } from "./src/tracking.ts";
-import { solveArm } from "./src/hands.ts";
+import { CameraMotion, PatchTracker } from "./src/motion/tracking.ts";
+import { solveArm } from "./src/rendering/hands.ts";
 test("IK meets reachable targets and limits extension with fixed segment lengths", () => {
   for (const s of [-1, 1])
     for (const x of [-0.25, 0.08, 1.8]) {
@@ -373,9 +373,9 @@ test("lean and duck require a stable neutral patch and release before another ev
   assert.deepEqual(recalibrated.offset, { x: 0, y: 0 });
 });
 
-import { HandControls, SensorArm } from "./src/controls.ts";
-import { validSample } from "./src/packet.mjs";
-import { advancePractice, motion, practice } from "./src/practice.ts";
+import { HandControls, SensorArm } from "./src/motion/controls.ts";
+import { validSample } from "./src/motion/packet.mjs";
+import { advancePractice, motion, practice } from "./src/motion/practice.ts";
 const sample = (
   ms,
   beta = 80,
@@ -554,7 +554,7 @@ test("duel captures player actions and combat outcomes into battle memory", () =
   assert.equal(evader.memory.outcomes.evaded, 1);
 });
 
-import { createRelayCoalescer } from "./src/relay-coalescer.mjs";
+import { createRelayCoalescer } from "./src/motion/relay-coalescer.mjs";
 test("palm guard enter, hold hysteresis, false-jab suppression, and punch-out", () => {
   const arm = new SensorArm();
   arm.sample(sample(0, 80));
@@ -725,7 +725,7 @@ import {
   calibrationHint,
   OpenVinoClient,
   OpenVinoPoseMapper,
-} from "./src/openvino-client.ts";
+} from "./src/motion/openvino-client.ts";
 test("OpenVinoPoseMapper calibrates neutral pose, triggers strikes, guard, lean/duck and lost", () => {
   function pose(overrides = {}) {
     return {
@@ -960,7 +960,7 @@ test("live forecasts do not train the guardian or inflate correct reads", () => 
   assert.deepEqual(d.readScore, [before[0], before[1] + 1]);
 });
 
-import { Replay, replayTime, contact } from "./src/replay.ts";
+import { Replay, replayTime, contact } from "./src/rendering/replay.ts";
 test("replay interpolates retained joint poses and clears on restart", () => {
   const root = new THREE.Group();
   const clip = new Replay(root);
@@ -1003,7 +1003,7 @@ test("rival responds to the observed hand without repeating or talking in practi
   assert.equal(d.rival.getLine(d.time), "");
 });
 
-import { frameReplay, replayStart, replayEnd } from "./src/replay.ts";
+import { frameReplay, replayStart, replayEnd } from "./src/rendering/replay.ts";
 test("cinematic framing is independent of the last camera and includes both fighters", () => {
   const cam = new THREE.PerspectiveCamera(46, 16 / 9, 0.05, 80);
   const arena = new THREE.Group();
@@ -1116,7 +1116,7 @@ test("counterattacks still reward timing and repeated losses soften later rounds
   }
 });
 
-import { Mind, Challenge, Simulation } from "./src/lab-model.ts";
+import { Mind, Challenge, Simulation } from "./src/lab/lab-model.ts";
 test("lab inputs teach the live predictor without modifying saved memory", () => {
   const m = new Mind();
   const copy = JSON.stringify(m.memory);
@@ -1213,7 +1213,13 @@ test("a held guard gives a single raise pulse and feedback distinguishes a defle
   assert.deepEqual(seen, ["Raise", "Guarded", "Swing", "Deflected"]);
 });
 
-import { opening, balance, nextRound, result, tiers } from "./src/gauntlet.ts";
+import {
+  opening,
+  balance,
+  nextRound,
+  result,
+  tiers,
+} from "./src/gameplay/gauntlet.ts";
 test("Quick Duel stays live past a minute and ends only on health depletion", () => {
   const d = new Duel();
   d.start(opening("Easy"));

@@ -1,6 +1,6 @@
 import * as T from "three";
 import { ARM_SMOOTHING_RATE, solveArm, type Hand, type Pair } from "./hands.ts";
-import type { Duel } from "./duel";
+import type { Duel } from "../gameplay/duel";
 export function shadowTexture() {
   const shade = document.createElement("canvas");
   shade.width = shade.height = 128;

@@ -1,5 +1,5 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
-import { Character } from "./character";
+import { Character } from "../motion/character";
 import {
   actions,
   labels,
@@ -10,8 +10,8 @@ import {
 } from "./lab-model.ts";
 import { LabSession, makeStage } from "./lab-stage";
 import { Trace, Vision } from "./lab-vision";
-import { Duel } from "./duel.ts";
-import type { PlayerAction } from "./ai-memory.ts";
+import { Duel } from "../gameplay/duel.ts";
+import type { PlayerAction } from "../gameplay/ai-memory.ts";
 import "./lab.css";
 
 export class LabBoundary extends Component<{

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Duel } from "./duel";
+import type { Duel } from "../gameplay/duel";
 import { width, height } from "./zones";
 import { CameraMotion, type Movement, type TrackingStatus } from "./tracking";
 import {

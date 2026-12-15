@@ -1,7 +1,7 @@
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { inlay } from "./stone";
-import { settings } from "./settings";
+import { settings } from "../settings";
 
 export function sanctuary(reflections: boolean) {
   const scene = new T.Scene();

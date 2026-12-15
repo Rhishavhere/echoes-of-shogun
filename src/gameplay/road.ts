@@ -1,4 +1,4 @@
-import { motion } from "./practice";
+import { motion } from "../motion/practice";
 export const chapters = [
   {
     z: 42,

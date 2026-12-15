@@ -1,5 +1,5 @@
-import { Duel, type Feedback } from "./duel.ts";
-import type { Hand, Pair } from "./hands.ts";
+import { Duel, type Feedback } from "../gameplay/duel.ts";
+import type { Hand, Pair } from "../rendering/hands.ts";
 export const motion = {
   sensors: [0, 1].map(() => ({
     connected: false,

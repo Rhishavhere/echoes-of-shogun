@@ -13,7 +13,7 @@ with ZipFile(".runtime/engine.zip", "w", ZIP_DEFLATED, compresslevel=3) as archi
         if file.name.startswith(("openvino_intel_npu", "opencv_videoio_ffmpeg")):
             continue
         archive.write(file, relative.as_posix())
-    for name in ("src/packet.mjs", "src/relay-coalescer.mjs", "scripts/crest.ico",
+    for name in ("src/motion/packet.mjs", "src/motion/relay-coalescer.mjs", "scripts/crest.ico",
                  "vision/openvino_worker.py", "vision/models/movenet_lightning.xml",
                  "vision/models/movenet_lightning.bin", "python/python.exe", "dist/Shrine-Duel.html"):
         archive.getinfo("resources/app/" + name)

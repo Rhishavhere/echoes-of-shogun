@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Duel } from "./duel.ts";
-import { motion } from "./practice";
+import type { Duel } from "../gameplay/duel.ts";
+import { motion } from "../motion/practice";
 
 function Trace({ values }: { values: number[] }) {
   return (

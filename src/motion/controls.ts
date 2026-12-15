@@ -1,8 +1,8 @@
-import { settings } from "./settings.ts";
+import { settings } from "../settings.ts";
 import { Quaternion, Vector3, Euler, MathUtils } from "three";
 import { validSample } from "./packet.mjs";
-import type { Hand } from "./hands";
-import type { Duel, Feedback, Side } from "./duel";
+import type { Hand } from "../rendering/hands";
+import type { Duel, Feedback, Side } from "../gameplay/duel";
 import { motion } from "./practice.ts";
 import { motionDebug, motionDebugEnabled } from "./motion-debug.ts";
 const rad = Math.PI / 180;

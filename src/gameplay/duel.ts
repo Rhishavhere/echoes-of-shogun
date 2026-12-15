@@ -21,7 +21,7 @@ import {
   type StrikePrediction,
   type TransitionCounts,
 } from "./ai-memory.ts";
-import { motionDebug, motionDebugEnabled } from "./motion-debug.ts";
+import { motionDebug, motionDebugEnabled } from "../motion/motion-debug.ts";
 
 export type Side = -1 | 1;
 export type CombatResult =

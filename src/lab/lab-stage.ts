@@ -1,11 +1,11 @@
 import * as T from "three";
-import { Duel } from "./duel.ts";
-import { fighter, shadowTexture } from "./fighter";
-import { settings } from "./settings";
-import type { PlayerAction } from "./ai-memory.ts";
-import type { Hand, Pair } from "./hands.ts";
+import { Duel } from "../gameplay/duel.ts";
+import { fighter, shadowTexture } from "../rendering/fighter";
+import { settings } from "../settings";
+import type { PlayerAction } from "../gameplay/ai-memory.ts";
+import type { Hand, Pair } from "../rendering/hands.ts";
 import { Mind, Challenge, Simulation } from "./lab-model.ts";
-import { motion } from "./practice";
+import { motion } from "../motion/practice";
 
 export class LabSession {
   tab = 0;

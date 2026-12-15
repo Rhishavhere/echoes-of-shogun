@@ -1,10 +1,12 @@
-import { DifficultyCards, QuickReport } from "./quick";
-import { opening, nextRound, type Run } from "./gauntlet.ts";
-import { sanctuary } from "./sanctuary";
-import { Lab, LabBoundary } from "./lab";
-let inLab = false;
-import { captureViews, ViewChoice } from "./view-choice";
-import { Title } from "./title";
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import * as T from "three";
+
+import { opening, nextRound, type Run } from "./gameplay/gauntlet.ts";
+import { road } from "./gameplay/road";
+import { Duel } from "./gameplay/duel.ts";
+
+import { sanctuary } from "./rendering/sanctuary";
 import {
   Replay,
   frameReplay,
@@ -12,25 +14,35 @@ import {
   replayEnd,
   replayTime,
   contact,
-} from "./replay.ts";
+} from "./rendering/replay.ts";
+import { world } from "./rendering/world";
+import { fighter, shadowTexture } from "./rendering/fighter";
+
+import { Character } from "./motion/character";
+import { Camera } from "./motion/camera";
+import {
+  advancePractice,
+  practice,
+  motion,
+  clearMotion,
+} from "./motion/practice";
+import { motionDebug, motionDebugEnabled } from "./motion/motion-debug";
+
+import { Lab, LabBoundary } from "./lab/lab";
+
+import { DifficultyCards, QuickReport } from "./ui/quick";
+import { captureViews, ViewChoice } from "./ui/view-choice";
+import { Title } from "./ui/title";
+import { Options, Lesson } from "./ui/panels";
+import { Echo, Review } from "./ui/echo";
+import { ControlChoice } from "./ui/control-choice";
+
 import { score } from "./score";
-let music: ReturnType<typeof score> | undefined;
-import { Options, Lesson } from "./panels";
-import { Echo, Review } from "./echo";
 import { save, settings } from "./settings";
-import { road } from "./road";
-import { Character } from "./character";
-import { ControlChoice } from "./control-choice";
-import { useEffect, useState } from "react";
-import { createRoot } from "react-dom/client";
-import * as T from "three";
-import { world } from "./world";
-import { fighter, shadowTexture } from "./fighter";
-import { Duel } from "./duel.ts";
 import "./style.css";
-import { Camera } from "./camera";
-import { advancePractice, practice, motion, clearMotion } from "./practice";
-import { motionDebug, motionDebugEnabled } from "./motion-debug";
+
+let inLab = false;
+let music: ReturnType<typeof score> | undefined;
 const d = new Duel();
 const view = { side: false, inset: true, angle: 0 };
 let audio: AudioContext | undefined,

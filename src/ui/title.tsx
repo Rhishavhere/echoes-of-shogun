@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { settings } from "./settings";
-import { chapters } from "./road";
+import { settings } from "../settings";
+import { chapters } from "../gameplay/road";
 import "./title.css";
 const paths = {
   journey: "M2 4Q12 7 22 4M4 9H20M8 5L6 21M16 5L18 21M12 6V9",

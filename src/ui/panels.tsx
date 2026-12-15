@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { practice, motion } from "./practice";
-import { settings, save } from "./settings";
+import { practice, motion } from "../motion/practice";
+import { settings, save } from "../settings";
 import { Echo } from "./echo";
 export function Options({ change }: { change: () => void }) {
   function adjust(p: Partial<typeof settings>) {

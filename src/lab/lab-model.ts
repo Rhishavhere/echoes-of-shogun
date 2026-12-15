@@ -5,8 +5,8 @@ import {
   recordActionTransition,
   type PlayerAction,
   type TransitionCounts,
-} from "./ai-memory.ts";
-import type { Side } from "./duel.ts";
+} from "../gameplay/ai-memory.ts";
+import type { Side } from "../gameplay/duel.ts";
 
 export const actions = ["L", "R", "G", "E"] as const;
 export const names = { L: "Left", R: "Right", G: "Guard", E: "Evade" };

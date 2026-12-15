@@ -1,4 +1,4 @@
-import { settings } from "./settings";
+import { settings } from "../settings";
 import * as T from "three";
 import { inlay } from "./stone";
 export function world(scene: T.Scene) {

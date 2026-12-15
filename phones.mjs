@@ -61,8 +61,8 @@ const mobile = readFileSync(
   "utf8",
 );
 import { credentials } from "./tls.mjs";
-import { validSample } from "./src/packet.mjs";
-import { createRelayCoalescer } from "./src/relay-coalescer.mjs";
+import { validSample } from "./src/motion/packet.mjs";
+import { createRelayCoalescer } from "./src/motion/relay-coalescer.mjs";
 const origin = "https://" + host + ":" + phonePort;
 export const local = "http://127.0.0.1:" + pcPort;
 const hub = new WebSocketServer({ noServer: true, maxPayload: 256 });

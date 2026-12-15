@@ -1,9 +1,9 @@
-import { road } from "./road";
+import { road } from "../gameplay/road";
 import { useEffect, useRef, useState } from "react";
 import { clearMotion, motion } from "./practice";
 import { HandControls } from "./controls";
 import { validSample } from "./packet.mjs";
-import type { Duel } from "./duel";
+import type { Duel } from "../gameplay/duel";
 import { motionDebug, motionDebugEnabled } from "./motion-debug";
 
 const relay = !!document.querySelector('meta[name="hand-relay"]');

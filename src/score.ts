@@ -1,4 +1,4 @@
-import { contact, replayStart } from "./replay.ts";
+import { contact, replayStart } from "./rendering/replay.ts";
 import { settings } from "./settings";
 export function score(ctx: AudioContext) {
   const master = ctx.createGain();

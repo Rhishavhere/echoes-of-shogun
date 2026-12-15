@@ -75,11 +75,11 @@ Drag to rotate the fighter, double-click to center it, or switch between **Solid
 <details>
 <summary><strong>How does the guardian predict a strike?</strong></summary>
 
-The [combat predictor](src/ai-memory.ts) learns from counts of action sequences. A player who usually follows a guard with a right strike gives the guardian a reason to cover that side. It checks the last three actions first, then two, then one. If there is too little evidence, it checks the player's overall hand preference.
+The [combat predictor](src/gameplay/ai-memory.ts) learns from counts of action sequences. A player who usually follows a guard with a right strike gives the guardian a reason to cover that side. It checks the last three actions first, then two, then one. If there is too little evidence, it checks the player's overall hand preference.
 
 - Current fight observations carry more weight than past ones. Stored counts decay by 22% at each new battle.
 - A sequence needs enough observations and a confidence score of at least 66% to trigger a prediction. When no read qualifies, the live feed shows **Observing**.
-- **Human vs AI** always needs a guess. Without a confident read, it guesses the more frequent hand and breaks ties randomly. The challenge [records the guess before the next input](src/lab-model.ts).
+- **Human vs AI** always needs a guess. Without a confident read, it guesses the more frequent hand and breaks ties randomly. The challenge [records the guess before the next input](src/lab/lab-model.ts).
 - The combat predictor works with the webcam off. The pretrained neural network handles [body tracking](#intel-openvino).
 
 ![Ghost Duel comparing two autonomous fighters and their defensive decisions](screenshots/ghost-duel.jpg)
@@ -136,7 +136,7 @@ In **Settings**, adjust sound, hand sensitivity and impact shake. **Performance*
 
 ## Intel OpenVINO
 
-The Windows build runs the pretrained **MoveNet SinglePose Lightning** locally through OpenVINO. Classic and OpenVINO share one webcam stream. The game sends a reduced 192 × 120 frame to the [pose worker](vision/openvino_worker.py) over a loopback connection and draws the returned landmarks over the live preview. The [motion mapper](src/openvino-client.ts) measures head movement relative to your calibrated shoulder span, so the same gesture can work at different distances from the camera.
+The Windows build runs the pretrained **MoveNet SinglePose Lightning** locally through OpenVINO. Classic and OpenVINO share one webcam stream. The game sends a reduced 192 × 120 frame to the [pose worker](vision/openvino_worker.py) over a loopback connection and draws the returned landmarks over the live preview. The [motion mapper](src/motion/openvino-client.ts) measures head movement relative to your calibrated shoulder span, so the same gesture can work at different distances from the camera.
 
 The game starts with CPU inference. You can select a supported Intel GPU in the camera panel. If the worker is unavailable or stops sending poses, the game switches to **Classic camera**. Camera frames stay on the PC.
 
@@ -178,20 +178,20 @@ flowchart TD
 <details>
 <summary><strong>From phone motion to a moving arm</strong></summary>
 
-The [controller](controller.html) sends orientation and acceleration to the [relay](phones.mjs). The [input processor](src/controls.ts) filters small acceleration changes, limits displacement and damps velocity. This produces a bounded estimate of hand movement. It cannot recover an exact absolute hand position from phone sensors alone.
+The [controller](controller.html) sends orientation and acceleration to the [relay](phones.mjs). The [input processor](src/motion/controls.ts) filters small acceleration changes, limits displacement and damps velocity. This produces a bounded estimate of hand movement. It cannot recover an exact absolute hand position from phone sensors alone.
 
-The [two-link inverse kinematics solver](src/hands.ts) aims the upper arm and forearm at a wrist target. It bends the elbow down and outward, limits the target to the arm’s reach and applies wrist roll. The [fighter rig](src/fighter.ts) blends the tracked pose with guard and contact animations. The phone’s walking pad only moves the character along the road.
+The [two-link inverse kinematics solver](src/rendering/hands.ts) aims the upper arm and forearm at a wrist target. It bends the elbow down and outward, limits the target to the arm’s reach and applies wrist roll. The [fighter rig](src/rendering/fighter.ts) blends the tracked pose with guard and contact animations. The phone’s walking pad only moves the character along the road.
 
 </details>
 
 <details>
 <summary><strong>Combat timing, scoring and replay</strong></summary>
 
-The [game loop](src/main.tsx) advances the [duel](src/duel.ts) in fixed 1/60-second steps. A successful guard started within 160 ms of impact counts as perfect and extends the counter window from 0.72 to 1.05 seconds. Story hits deal 14, 10 and 8 base damage across the chapters. Counters add six and alternating chains add up to two.
+The [game loop](src/main.tsx) advances the [duel](src/gameplay/duel.ts) in fixed 1/60-second steps. A successful guard started within 160 ms of impact counts as perfect and extends the counter window from 0.72 to 1.05 seconds. Story hits deal 14, 10 and 8 base damage across the chapters. Counters add six and alternating chains add up to two.
 
 The Sensei rank weights accuracy at 45%, defense at 35% and health at 20%. Reaction time averages successful defenses started during a warning. Holding guard before the warning earns no timing sample.
 
-The [replay system](src/replay.ts) keeps a rolling buffer of 200 samples. Each joint contributes three position values and a four-component rotation. Playback slows to quarter speed around contact, moves a separate camera through the scene and cues the [score](src/score.ts). It reuses the recorded poses without running combat twice or saving webcam frames or phone packets.
+The [replay system](src/rendering/replay.ts) keeps a rolling buffer of 200 samples. Each joint contributes three position values and a four-component rotation. Playback slows to quarter speed around contact, moves a separate camera through the scene and cues the [score](src/score.ts). It reuses the recorded poses without running combat twice or saving webcam frames or phone packets.
 
 </details>
 
@@ -247,11 +247,14 @@ The Windows launcher checks each default port and tries alternatives in steps of
 
 | Area | Source |
 | --- | --- |
-| AI Lab | [Interactive exhibits](src/lab.tsx) · [Prediction challenge and ghost duel](src/lab-model.ts) · [Pose and benchmark](src/lab-vision.tsx) |
-| Story, movement and environments | [Chapters and navigation](src/road.ts) · [Three.js world](src/world.ts) |
-| Characters and combat | [Fighter animation](src/fighter.ts) · [Arm poses](src/hands.ts) · [Duel rules](src/duel.ts) |
-| Phone input | [Controller](controller.html) · [Relay](phones.mjs) · [Sensor processing](src/controls.ts) |
-| Camera input | [Camera setup](src/camera.tsx) · [OpenVINO worker](vision/openvino_worker.py) · [Model conversion](vision/setup_model.py) |
+| Entry point | [Game loop and screen transitions](src/main.tsx) · [Menus and HUD](src/ui/) |
+| Adaptive opponent | [Pattern learning](src/gameplay/ai-memory.ts) · [Rival reactions](src/gameplay/rival.ts) |
+| Quick Duel | [Progression and scoring](src/gameplay/gauntlet.ts) · [Crimson Sanctuary](src/rendering/sanctuary.ts) · [Results](src/ui/quick.tsx) |
+| AI Lab | [Interactive exhibits](src/lab/lab.tsx) · [Prediction challenge and ghost duel](src/lab/lab-model.ts) · [Pose and benchmark](src/lab/lab-vision.tsx) |
+| Story, movement and environments | [Chapters and navigation](src/gameplay/road.ts) · [Three.js world](src/rendering/world.ts) |
+| Characters and combat | [Fighter animation](src/rendering/fighter.ts) · [Arm poses](src/rendering/hands.ts) · [Duel rules](src/gameplay/duel.ts) |
+| Phone input | [Controller](controller.html) · [Relay](phones.mjs) · [Sensor processing](src/motion/controls.ts) |
+| Camera input | [Camera setup](src/motion/camera.tsx) · [OpenVINO worker](vision/openvino_worker.py) · [Model conversion](vision/setup_model.py) |
 | Desktop and distribution | [Electron window](desktop.cjs) · [Launcher](scripts/Launcher.cs) · [Engine bundle](scripts/bundle-engine.py) |
 
 </details>

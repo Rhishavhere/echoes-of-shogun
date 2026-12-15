@@ -12,7 +12,7 @@ tar -xf $zip.FullName -C $folder
 Rename-Item "$folder\electron.exe" "Echoes of the Shogun.exe"
 Remove-Item "$folder\resources\default_app.asar"
 }
-foreach($dir in @('dist','src','scripts','node_modules','vision\models','python')){New-Item -ItemType Directory -Force "$root\$dir" | Out-Null}
+foreach($dir in @('dist','src\motion','scripts','node_modules','vision\models','python')){New-Item -ItemType Directory -Force "$root\$dir" | Out-Null}
 Copy-Item scripts\crest.ico "$root\scripts"
 $base=python -c "import sys;print(sys.base_prefix)"
 Copy-Item "$base\python.exe","$base\*.dll","$base\LICENSE.txt" $py
@@ -29,7 +29,7 @@ Copy-Item vision\models\*.xml,vision\models\*.bin,vision\models\model_meta.json 
 & "$py\python.exe" -B "$root\vision\openvino_worker.py" --bench
 if($LASTEXITCODE){throw 'Inference failed'}
 foreach($mod in @('node-forge','ws','qrcode-terminal')){Copy-Tree "node_modules\$mod" "$root\node_modules\$mod"}
-Copy-Item src\packet.mjs,src\relay-coalescer.mjs "$root\src"
+Copy-Item src\motion\packet.mjs,src\motion\relay-coalescer.mjs "$root\src\motion"
 Copy-Item desktop.cjs,phones.mjs,tls.mjs,controller.html $root
 Copy-Item "$OutputDir\Shrine-Duel.html" "$root\dist"
 '{"name":"echoes-of-the-shogun","productName":"Echoes of the Shogun","version":"1.0.0","main":"desktop.cjs","type":"module"}' | Set-Content "$root\package.json" -Encoding ascii
