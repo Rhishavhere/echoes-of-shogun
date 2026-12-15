@@ -22,7 +22,13 @@ When a phone lacks linear acceleration, the controller estimates gravity from `a
 
 For opt-in phone/relay/game timing diagnostics, set `MOTION_DEBUG=1` in the shell before running `npm run phones` (in PowerShell: `$env:MOTION_DEBUG = "1"`). Build as usual, then start the relay in that same shell; its QR codes enable phone diagnostics, and its game page enables game diagnostics. The relay prints per-hand forwarding, interval, validation and rate-cap summaries every five seconds. The phone browser console prints sensor age, send interval, fallback and skip counts about once a second; the PC browser console prints `[motion:punch]`, `[motion:rearm]`, `[motion:guard]`, `[motion:buffer]`, `[motion:game-input]` and `[motion:render]` events/metrics. Use the phone's remote browser inspector to read its console. Phone and PC monotonic timestamps have different clock origins, so compare their intervals, not their absolute timestamp values; relay handling duration is measured on the PC.
 
-**Enable camera** opens a separate webcam test using changes in two hand zones. Zone comparisons normalize global brightness and contrast shifts against the neutral frame. To test leaning and ducking, fit your face in the oval, enable tracking and calibrate. The head patch reports `ok`, `degraded`, `lost` or `uncalibrated`; recenter or use **Recalibrate now** during a live practice/duel to take a fresh neutral frame. If several cameras are connected, choose the input from **Camera input**. Camera permission, missing-device, busy-device and preview-playback errors have separate guidance.
+**Enable camera** opens a separate webcam mode supporting **OpenVINO · Intel GPU**, **OpenVINO · Intel CPU**, and **Classic Camera Zones (JS)** (`CameraMotion` on 96×60 normalized pixel differences). To use local Intel® OpenVINO™ MoveNet pose tracking:
+
+1. Download and compile MoveNet SinglePose Lightning to FP16 OpenVINO IR (`vision/models/`): `npm run vision:setup`
+2. Start the local pose worker on `ws://127.0.0.1:4194`: `npm run vision` (or benchmark `INTEL_GPU` vs `INTEL_CPU` with `npm run vision:bench`)
+3. Choose **OpenVINO · Intel GPU** or **OpenVINO · Intel CPU** in the camera panel. Browser `getUserMedia` is stopped automatically so OpenVINO owns the webcam cleanly; if the worker is offline, the game falls back automatically to **Classic Camera Zones (JS)**.
+
+To test leaning and ducking, fit your face in the oval, enable tracking and calibrate. The head patch reports `ok`, `degraded`, `lost` or `uncalibrated`; recenter or use **Recalibrate now** during a live practice/duel to take a fresh neutral frame. If several cameras are connected, choose the input from **Camera input**. Camera permission, missing-device, busy-device and preview-playback errors have separate guidance.
 
 ## Camera controls
 

@@ -736,3 +736,106 @@ test("luma-cached PatchTracker locates shifted textured patches accurately", () 
   assert.equal(shifted.status, "ok");
   assert.deepEqual(shifted.offset, { x: -6, y: 4 });
 });
+
+import { OpenVinoClient, OpenVinoPoseMapper } from "./src/openvino-client.ts";
+test("OpenVinoPoseMapper calibrates neutral pose, triggers strikes, guard, lean/duck and lost", () => {
+  function pose(overrides = {}) {
+    return {
+      nose: { x: 0.5, y: 0.34, score: 0.9, ...overrides.nose },
+      leftShoulder: { x: 0.4, y: 0.52, score: 0.9, ...overrides.leftShoulder },
+      rightShoulder: { x: 0.6, y: 0.52, score: 0.9, ...overrides.rightShoulder },
+      leftWrist: { x: 0.39, y: 0.72, score: 0.9, ...overrides.leftWrist },
+      rightWrist: { x: 0.61, y: 0.72, score: 0.9, ...overrides.rightWrist },
+    };
+  }
+
+  const mapper = new OpenVinoPoseMapper(true);
+  assert.equal(mapper.read(pose(), 0.9).status, "uncalibrated");
+  assert.equal(
+    mapper.calibrate(pose({ nose: { score: 0.1 } })),
+    false,
+  );
+  assert.equal(mapper.calibrate(pose()), true);
+
+  for (let i = 0; i < 3; i++) mapper.read(pose(), 0.9);
+  assert.equal(mapper.read(pose(), 0.9).action, "ready");
+
+  const leftPunch = pose({ leftWrist: { x: 0.25, y: 0.54, score: 0.9 } });
+  assert.equal(mapper.read(leftPunch, 0.9).action, "wait");
+  assert.equal(mapper.read(leftPunch, 0.9).action, "left");
+  assert.equal(mapper.read(leftPunch, 0.9).action, "wait");
+
+  for (let i = 0; i < 2; i++) mapper.read(pose(), 0.9);
+  const rightPunch = pose({ rightWrist: { x: 0.75, y: 0.54, score: 0.9 } });
+  assert.equal(mapper.read(rightPunch, 0.9).action, "wait");
+  assert.equal(mapper.read(rightPunch, 0.9).action, "right");
+
+  for (let i = 0; i < 2; i++) mapper.read(pose(), 0.9);
+  const guardPose = pose({
+    leftWrist: { x: 0.41, y: 0.49, score: 0.9 },
+    rightWrist: { x: 0.59, y: 0.49, score: 0.9 },
+  });
+  assert.equal(mapper.read(guardPose, 0.9).action, "wait");
+  assert.equal(mapper.read(guardPose, 0.9).action, "guard");
+  const holdDip = pose({
+    leftWrist: { x: 0.41, y: 0.555, score: 0.9 },
+    rightWrist: { x: 0.59, y: 0.555, score: 0.9 },
+  });
+  assert.equal(mapper.read(holdDip, 0.9).action, "guard");
+
+  for (let i = 0; i < 3; i++) mapper.read(pose(), 0.9);
+  for (const [override, expected] of [
+    [{ nose: { x: 0.4, y: 0.34, score: 0.9 } }, "lean left"],
+    [{ nose: { x: 0.6, y: 0.34, score: 0.9 } }, "lean right"],
+    [{ nose: { x: 0.5, y: 0.43, score: 0.9 } }, "duck"],
+  ]) {
+    for (let i = 0; i < 3; i++) mapper.read(pose(), 0.9);
+    const moved = pose(override);
+    assert.equal(mapper.read(moved, 0.9).action, "wait");
+    assert.equal(mapper.read(moved, 0.9).action, expected);
+  }
+
+  assert.equal(mapper.read(pose(), 0.1).status, "degraded");
+  assert.equal(mapper.read(pose(), 0.1).status, "lost");
+});
+
+test("OpenVinoClient notifies unavailable fallback when worker is offline", () => {
+  const prevWs = globalThis.WebSocket;
+  let closedReason = "";
+  class MockWebSocket {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    readyState = 0;
+    onopen = null;
+    onmessage = null;
+    onerror = null;
+    onclose = null;
+    constructor() {
+      queueMicrotask(() => this.onclose?.());
+    }
+    send() {}
+    close() {}
+  }
+  globalThis.WebSocket = MockWebSocket;
+  try {
+    const client = new OpenVinoClient(
+      "ws://127.0.0.1:4194",
+      "INTEL_GPU",
+      {
+        onUnavailable(reason) {
+          closedReason = reason;
+        },
+      },
+      200,
+    );
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        assert.equal(closedReason, "OpenVINO worker offline");
+        client.close();
+        resolve();
+      }, 20);
+    });
+  } finally {
+    globalThis.WebSocket = prevWs;
+  }
+});

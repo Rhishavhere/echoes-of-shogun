@@ -306,6 +306,9 @@ function renderScene(canvas: HTMLCanvasElement, update: () => void) {
     const ui = [
       debugOverlay ? fps : 0,
       debugOverlay ? renderStats.calls : 0,
+      debugOverlay && motion.vision
+        ? `${motion.vision.device}:${motion.vision.inferenceMs}:${motion.vision.fps}`
+        : "",
       d.phase,
       d.hp,
       d.enemy,
@@ -763,6 +766,8 @@ function App() {
         <aside>
           {fps} FPS · {renderStats.calls} draws · {renderStats.triangles} tris ·{" "}
           {d.phase} · WebGL 2
+          {motion.vision &&
+            ` · OpenVINO ${motion.vision.device} (${motion.vision.inferenceMs} ms · ${motion.vision.fps} FPS · ${motion.vision.precision})`}
         </aside>
       )}
     </>

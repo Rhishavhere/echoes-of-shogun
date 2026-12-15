@@ -8,6 +8,14 @@ export const motion = {
   selection: 2,
   hands: [null, null] as Pair<Hand | null>,
   practice: false,
+  vision: null as {
+    backend: string;
+    device: string;
+    fullDeviceName: string;
+    inferenceMs: number;
+    fps: number;
+    precision: string;
+  } | null,
 };
 export function clearMotion() {
   motion.guard = false;

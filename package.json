@@ -11,7 +11,10 @@
     "test": "node --experimental-strip-types --test tests.mjs",
     "lint": "node node_modules/prettier/bin/prettier.cjs --check src tests.mjs desktop.cjs launch.cjs controller.html phones.mjs tls.mjs",
     "start": "npm run build && node launch.cjs",
-    "phones": "node phones.mjs"
+    "phones": "node phones.mjs",
+    "vision:setup": "node vision/run.mjs setup_model.py",
+    "vision": "node vision/run.mjs openvino_worker.py",
+    "vision:bench": "node vision/run.mjs openvino_worker.py --bench"
   },
   "dependencies": {
     "three": "0.180.0",
