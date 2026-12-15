@@ -76,7 +76,12 @@ else
       try {
         if (process.env.SHOGUN_OFFLINE === "1")
           await win.loadFile(path.join(__dirname, "dist", "Shrine-Duel.html"));
-        else await win.loadURL("http://127.0.0.1:4283/");
+        else
+          await win.loadURL(
+            "http://127.0.0.1:" +
+              (Number(process.env.SHOGUN_PC_PORT) || 4283) +
+              "/",
+          );
       } catch {
         app.exit(2);
       }

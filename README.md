@@ -141,6 +141,8 @@ The outputs are `dist/Echoes of the Shogun.exe` and `dist/Echoes-Windows-x64.zip
 
 For combined motion testing from source, run `npm.cmd run build`, start the phone relay and pose worker in separate terminals, then open `http://127.0.0.1:4193/`. Set `PYTHONPATH` as shown above in the worker terminal if you installed the packages under `.runtime/py`.
 
+The Windows launcher checks each default port and tries alternatives in steps of ten when a port is busy. The QR codes include the selected phone port. The launcher records all three ports in `%APPDATA%\Echoes of the Shogun\relay.log`. If the PC port changes, browser storage for that session uses a different origin. Restart with the default PC port free to access saves from that origin.
+
 | Service | Windows EXE | Development |
 | --- | ---: | ---: |
 | Phone controller over local HTTPS | 4282 | 4192 |

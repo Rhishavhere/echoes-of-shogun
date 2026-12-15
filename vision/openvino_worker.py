@@ -465,7 +465,8 @@ class WorkerServer:
             except NotImplementedError:
                 signal.signal(sig, lambda *_: self._loop and self._loop.call_soon_threadsafe(stop_handler))
 
-        origins = ["http://127.0.0.1:4283"] if port == 4284 else [re.compile(r"http://(?:127\.0\.0\.1|localhost):[0-9]+"), None]
+        pc_port = int(os.environ.get("SHOGUN_PC_PORT", "4283"))
+        origins = [f"http://127.0.0.1:{pc_port}"] if port == 4284 or os.environ.get("SHOGUN_LAUNCH") else [re.compile(r"http://(?:127\.0\.0\.1|localhost):[0-9]+"), None]
         async with serve(self.handler, host, port, origins=origins, max_size=FRAME_BYTES, max_queue=2, compression=None):
             broadcaster = asyncio.create_task(self.broadcast_loop())
             try:

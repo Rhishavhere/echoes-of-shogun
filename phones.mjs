@@ -20,9 +20,9 @@ const bundled = process.env.SHOGUN_DESKTOP === "1";
 const host = bundled
   ? (addresses[0] ?? "127.0.0.1")
   : (process.argv[2] ?? addresses[0]);
-const selfTest = bundled && process.env.SHOGUN_SELF_TEST === "1";
-const pcPort = selfTest ? 4583 : bundled ? 4283 : 4193,
-  phonePort = selfTest ? 4582 : bundled ? 4282 : 4192;
+const pcPort = bundled ? Number(process.env.SHOGUN_PC_PORT) || 4283 : 4193,
+  phonePort = bundled ? Number(process.env.SHOGUN_PHONE_PORT) || 4282 : 4192,
+  posePort = Number(process.env.SHOGUN_POSE_PORT) || 4284;
 const diagnostics = process.env.MOTION_DEBUG === "1";
 if (!addresses.includes(host) && host !== "127.0.0.1")
   throw Error(
@@ -129,7 +129,9 @@ const pc = createServer((req, res) =>
       ? game.replace(
           "<head>",
           '<head><meta name="hand-relay" content="enabled">' +
-            (bundled ? '<meta name="pose-worker" content="enabled">' : "") +
+            (bundled
+              ? '<meta name="pose-worker" content="' + posePort + '">'
+              : "") +
             (diagnostics ? '<meta name="motion-debug" content="enabled">' : ""),
         )
       : null,
@@ -335,6 +337,6 @@ try {
   await listen(phone, phonePort, host);
 } catch (e) {
   console.error(e.message);
-  if (!bundled) process.exit(1);
+  if (!bundled || process.env.SHOGUN_LAUNCH) process.exit(1);
 }
 console.log("Open", local, "and choose Character. Phone controllers", origin);

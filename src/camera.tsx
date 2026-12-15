@@ -453,7 +453,13 @@ export function Camera({
       if (!active) return;
       ovClient.current = new OpenVinoClient(
         document.querySelector('meta[name="pose-worker"]')
-          ? "ws://127.0.0.1:4284/frames"
+          ? "ws://127.0.0.1:" +
+              (Number(
+                document.querySelector<HTMLMetaElement>(
+                  'meta[name="pose-worker"]',
+                )?.content,
+              ) || 4284) +
+              "/frames"
           : OPENVINO_WS_URL + "/frames",
         backendDeviceMode(backendRef.current),
         {

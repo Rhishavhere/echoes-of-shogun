@@ -256,7 +256,7 @@ export function Character({
       <p className="hint">
         {relay
           ? "Scan either code. Enable motion and hold the phone upright, screen facing you."
-          : "Phone pairing needs the local relay. Open the Windows game or use npm run phones."}
+          : "Phone pairing is offline. Close the game, connect to private Wi-Fi and reopen the EXE. For a source build, run npm run phones."}
       </p>
       {error && <p>Relay disconnected. Reload to reconnect.</p>}
       <p className="hint">
