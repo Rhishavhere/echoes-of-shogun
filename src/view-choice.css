@@ -3,27 +3,28 @@
   text-align: center;
 }
 .view-choice small {
-  letter-spacing: 0.28em;
+  font-size: clamp(10px, 0.89vw, 15px);
+  letter-spacing: 0.25em;
 }
 .view-choice h2 {
-  font-size: min(5.5vw, 9vh);
-  margin: 1.3vh auto 4vh;
+  font-size: min(4.8vw, 7.9vh, 82px);
+  margin: 1.2vh auto 3.5vh;
   text-shadow: 0 3px 18px #000;
 }
 .view-choice > div {
   animation: rise 0.4s both;
-  width: min(85vw, 144vh, 1440px);
+  width: min(76vw, 128vh, 1280px);
 }
 .view-pair {
   display: grid;
-  gap: 2vw;
+  gap: min(1.8vw, 32px);
   grid-template-columns: 1fr 1fr;
 }
 .view-pair button {
   min-width: 0;
   position: relative;
   background: #0c1520e6;
-  padding: 0 0 2.6vh;
+  padding: 0 0 2.3vh;
   text-align: left;
   border: 1px solid #97795688;
   overflow: hidden;
@@ -44,7 +45,7 @@
   align-items: center;
   gap: 1vw;
   margin: 1.3vh 2vw;
-  font: normal min(3vw, 5.3vh) Georgia;
+  font: normal min(2.64vw, 4.65vh, 45px) Georgia;
   color: #fff2d7;
 }
 .view-pair b {
@@ -61,7 +62,7 @@
   display: block;
   margin: 0 2vw;
   color: #edce9a;
-  font: italic clamp(13px, 1.25vw, 24px)/1.25 Georgia;
+  font: italic clamp(12px, 1.12vw, 20px)/1.25 Georgia;
 }
 .view-pair button:hover,
 .view-pair button:focus-visible {
@@ -73,9 +74,9 @@
     0 0 24px #f09b5222;
 }
 .view-choice p {
-  font: clamp(13px, 1.14vw, 22px) Georgia;
+  font: clamp(12px, 1.03vw, 18px) Georgia;
   color: #f8e1bf;
-  margin: 4.2vh auto 0;
+  margin: 3.7vh auto 0;
 }
 .view-choice kbd {
   font: 12px Arial;

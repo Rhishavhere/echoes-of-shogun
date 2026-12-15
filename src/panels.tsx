@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Duel } from "./duel.ts";
 import { practice, motion } from "./practice";
 import { settings, save } from "./settings";
 import { Echo } from "./echo";
@@ -64,55 +63,6 @@ export function Options({ change }: { change: () => void }) {
       </label>
       <small>R　Recenter motion</small>
     </div>
-  );
-}
-function fresh() {
-  const duel = new Duel();
-  duel.phase = "fight";
-  duel.practiceMode = true;
-  return duel;
-}
-export function Showcase({ camera }: { camera: () => void }) {
-  const [trial, reset] = useState(fresh);
-  const [, draw] = useState(0);
-  function play(side: 1 | -1) {
-    trial.attack = 0;
-    trial.strike(side);
-    trial.consumeSounds();
-    draw((v) => v + 1);
-  }
-  const pred = trial.forecast;
-  return (
-    <>
-      <small>01　·　Adaptive opponent</small>
-      <p>
-        Repeat a hand, then break the pattern. The guardian weighs recent
-        sequences and past fights to predict your next strike.
-      </p>
-      <div className="demo">
-        {trial.actionHistory.slice(-12).join("　") || "···"}
-      </div>
-      <p>
-        {pred.side
-          ? (pred.side === 1 ? "Right" : "Left") +
-            "　" +
-            Math.round(100 * pred.confidence) +
-            "% confidence"
-          : "Gathering evidence"}
-        　·　{trial.readScore.join(" / ")} correct
-      </p>
-      <button onClick={() => play(-1)}>Left</button>
-      <button onClick={() => play(1)}>Right</button>
-      <button onClick={() => reset(fresh())}>Reset</button>
-      <hr />
-      <small>02　·　Intel® OpenVINO™</small>
-      <p>
-        MoveNet locates your shoulders and face on this PC. Lean or dip to
-        evade. Test the live skeleton and inference time on CPU or a supported
-        Intel GPU.
-      </p>
-      <button onClick={camera}>Try BodyCam</button>
-    </>
   );
 }
 export function Lesson({

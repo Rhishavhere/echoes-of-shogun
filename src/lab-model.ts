@@ -17,36 +17,12 @@ export const styles = [
   "Adaptive",
 ] as const;
 export type Style = (typeof styles)[number];
-export const tourLength = 40;
 export const labels = [
   "Pattern engine",
   "Human vs AI",
   "Ghost duel",
   "Pose mirror",
   "Intel benchmark",
-  "Guided demo",
-];
-export const tour = [
-  [
-    "An opening appears",
-    "Watch the guardian learn a repeated left, right, right sequence.",
-  ],
-  [
-    "Break the rhythm",
-    "The guardian commits to a prediction before each strike. A change of hand can fool it.",
-  ],
-  [
-    "Two minds, one arena",
-    "The Marshal studies the Wanderer’s attacks and covers the hand he expects next.",
-  ],
-  [
-    "From motion to pose",
-    "In live mode, MoveNet finds the shoulders and wrists. The rig follows their movement.",
-  ],
-  [
-    "From pixels to decisions",
-    "Intel OpenVINO runs MoveNet locally. Run the benchmark for measured inference times on this PC.",
-  ],
 ];
 export class Mind {
   readonly memory;

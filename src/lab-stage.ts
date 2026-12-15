@@ -4,7 +4,7 @@ import { fighter, shadowTexture } from "./fighter";
 import { settings } from "./settings";
 import type { PlayerAction } from "./ai-memory.ts";
 import type { Hand, Pair } from "./hands.ts";
-import { Mind, Challenge, Simulation, tourLength } from "./lab-model.ts";
+import { Mind, Challenge, Simulation } from "./lab-model.ts";
 import { motion } from "./practice";
 
 export class LabSession {
@@ -14,12 +14,6 @@ export class LabSession {
   trial = new Challenge();
   sim = new Simulation();
   model = new Duel();
-  tourMind = new Mind();
-  tourSim = new Simulation();
-  tourTime = 0;
-  tourStep = -1;
-  tourBeat = -1;
-  started = 0;
   yaw = 0;
   drag = false;
   handPose = {
@@ -35,21 +29,6 @@ export class LabSession {
     this.model.phase = "fight";
     this.model.practiceMode = true;
   }
-  get page() {
-    return this.tab === 5
-      ? Math.min(4, Math.floor(this.tourTime / 8))
-      : this.tab;
-  }
-  get arena() {
-    return this.tab === 5 ? this.tourSim : this.sim;
-  }
-  get brain() {
-    return this.tab === 5
-      ? this.tourMind
-      : this.tab === 1
-        ? this.trial.mind
-        : this.mind;
-  }
   select(tab: number) {
     this.tab = tab;
     this.yaw = 0;
@@ -64,14 +43,6 @@ export class LabSession {
     this.model.next = 2;
     this.model.cover = 0;
     this.model.guard = false;
-    if (tab === 5) {
-      this.started = performance.now();
-      this.tourTime = 0;
-      this.tourBeat = -1;
-      this.tourStep = -1;
-      this.tourSim = new Simulation();
-      this.tourMind = new Mind();
-    }
     this.sound(330, 329, 0.56, 0.075);
   }
   input(action: PlayerAction) {
@@ -105,31 +76,8 @@ export class LabSession {
     for (const key of ["attack", "evade", "recoil", "hurt", "swing"] as const)
       d[key] = Math.max(0, d[key] - dt);
     this.trial.tick(now);
-    if (this.tab === 5) {
-      this.tourTime = Math.min(tourLength, (now - this.started) / 1000);
-      const step = this.page;
-      if (this.tourStep !== step) {
-        this.tourStep = step;
-        this.sound(147, 146, 2, 0.19);
-        this.sound(294, 293, 2, 0.12);
-        d.guard = false;
-        d.attack = d.evade = 0;
-      }
-      const beat = Math.floor(this.tourTime / 0.64);
-      if (beat !== this.tourBeat && this.tourTime < tourLength) {
-        this.tourBeat = beat;
-        this.sound([196, 294, 392, 330, 440, 294][beat % 6], 196, 0.68, 0.04);
-        if (step < 2) {
-          const a = (
-            step === 0 ? ["L", "R", "R"] : ["L", "L", "R", "L", "R", "R", "L"]
-          )[beat % (step === 0 ? 3 : 7)] as PlayerAction;
-          this.tourMind.add(a);
-          this.move(a);
-        }
-      }
-    }
-    if (this.page === 2) {
-      const s = this.arena;
+    if (this.tab === 2) {
+      const s = this.sim;
       const event = s.step(now);
       if (event === "swing") {
         d.cover = 0;
@@ -315,29 +263,18 @@ export function makeStage(canvas: HTMLCanvasElement, s: LabSession) {
   let last = performance.now(),
     mode = -1,
     prior = -1;
-  const synthetic = {
-    lean: 0,
-    drop: 0,
-    free: true,
-    hands: [
-      { x: 0, y: 0, z: 0.4, roll: 0 },
-      { x: 0, y: 0, z: 0.4, roll: 0 },
-    ] as Pair<Hand>,
-  };
   renderer.setAnimationLoop((now) => {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)),
       t = now * 0.001;
     last = now;
-    const sim = s.page === 2;
-    if (!(sim && s.arena.paused)) s.tick(now, dt);
-    if (prior !== s.page) {
+    const duo = s.tab === 2;
+    if (!(duo && s.sim.paused)) s.tick(now, dt);
+    if (prior !== s.tab) {
       hero.reset();
       marshal.reset();
-      prior = s.page;
+      prior = s.tab;
     }
-    const duo = s.page === 2;
-    const tour = s.tab === 5;
-    const style = tour ? (s.page === 3 ? 2 : s.page === 4 ? 1 : 0) : s.mode;
+    const style = s.mode;
     if (mode !== style) {
       mode = style;
       for (const mat of fabrics) {
@@ -348,21 +285,11 @@ export function makeStage(canvas: HTMLCanvasElement, s: LabSession) {
       }
     }
     const state = s.model;
-    const x = Math.sin(t * 2);
-    synthetic.lean = x * 0.62;
-    synthetic.drop = Math.max(0, -Math.cos(t * 2)) * 0.62;
-    synthetic.hands.forEach((h, i) => {
-      h.x = (i ? -1 : 1) * 0.21;
-      h.y = Math.sin(t * 2 + i * 3) * 0.43;
-      h.z = 0.28 + 0.19 * Math.cos(t * 2 + i * 3);
-    });
     const control =
-      s.page === 3
-        ? tour
-          ? synthetic
-          : now - s.poseAt < 500
-            ? s.handPose
-            : undefined
+      s.tab === 3
+        ? now - s.poseAt < 500
+          ? s.handPose
+          : undefined
         : s.tab === 1 && s.phone && motion.free
           ? motion
           : undefined;
@@ -372,7 +299,7 @@ export function makeStage(canvas: HTMLCanvasElement, s: LabSession) {
     else {
       hero.root.position.set(0, 0, 0);
       hero.root.rotation.y =
-        s.yaw + (s.page === 3 ? 0 : -0.38 + 0.22 * Math.sin(0.64 * t));
+        s.yaw + (s.tab === 3 ? 0 : -0.38 + 0.22 * Math.sin(0.64 * t));
     }
     pose(style === 2);
     other(style === 2 && duo);
@@ -381,11 +308,10 @@ export function makeStage(canvas: HTMLCanvasElement, s: LabSession) {
     const a = duo ? s.yaw * 0.45 + 0.19 * Math.sin(t * 0.85) : 0;
     const dist =
       (duo ? 4.6 : 4.08) * Math.max(1, (duo ? 1.02 : 0.67) / cam.aspect);
-    const ease = tour ? 1 + 0.18 * Math.exp(-(s.tourTime % 8) * 1.5) : 1;
     cam.position.set(
       Math.sin(a) * dist,
       1.65 + 0.08 * Math.sin(t * 0.6),
-      Math.cos(a) * dist * ease,
+      Math.cos(a) * dist,
     );
     cam.lookAt(0, 0.97, 0);
     renderer.render(scene, cam);

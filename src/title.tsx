@@ -23,7 +23,7 @@ export function Title({
   begin: (index: number) => void;
   duel: () => void;
   motion: () => void;
-  show: (event: { shiftKey: boolean }) => void;
+  show: () => void;
   help: () => void;
   options: () => void;
 }) {
@@ -41,7 +41,7 @@ export function Title({
           },
         ]
       : []),
-    { icon: "journey", name: "Begin story", run: () => begin(0) },
+    { icon: "journey", name: "Begin Story", run: () => begin(0) },
     { icon: "memory", name: "AI Lab · The Shogun’s Mind", run: show },
     { icon: "duel", name: "Quick duel", run: duel },
     { icon: "motion", name: "Character · Motion setup", run: motion },
@@ -108,13 +108,7 @@ export function Title({
           {entries.map(({ icon, name, run }) => (
             <button
               key={icon}
-              title={
-                run === show
-                  ? "Shift-click for Classic showcase"
-                  : icon === "resume"
-                    ? chapters[index].title
-                    : undefined
-              }
+              title={icon === "resume" ? chapters[index].title : undefined}
               onClick={run}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">

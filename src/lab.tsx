@@ -5,8 +5,6 @@ import {
   labels,
   names,
   styles,
-  tour,
-  tourLength,
   Mind,
   type Style,
 } from "./lab-model.ts";
@@ -44,9 +42,8 @@ const ink = [
   "M3 8L9 2L15 8L9 14ZM9 16L15 10L21 16L15 22Z",
   "M12 2A3 3 0 1 1 11.9 2M3 8L12 12L21 8M7 22L12 12L17 22",
   "M5 5H19V19H5ZM9 9H15V15H9ZM9 2V5M15 2V5M9 19V22M15 19V22M2 9H5M19 9H22M2 15H5M19 15H22",
-  "M7 4L21 12L7 20Z",
 ];
-function Graph({ m, run }: { m: Mind; run?: (a: PlayerAction) => void }) {
+function Graph({ m, run }: { m: Mind; run: (a: PlayerAction) => void }) {
   const p = m.forecast;
   return (
     <div className="mind-net">
@@ -106,12 +103,11 @@ function Graph({ m, run }: { m: Mind; run?: (a: PlayerAction) => void }) {
       {actions.map((a, i) => (
         <button
           key={a}
-          disabled={!run}
           className={
             p.side === (i === 0 ? -1 : i === 1 ? 1 : 2) ? "predicted" : ""
           }
           style={{ left: pos[i][0] + "%", top: pos[i][1] + "%" }}
-          onClick={() => run?.(a)}
+          onClick={() => run(a)}
         >
           <b>{m.totals[a]}</b>
           <span>{names[a]}</span>
@@ -152,7 +148,7 @@ function Readout({ m }: { m: Mind }) {
   );
 }
 function Versus({ s }: { s: LabSession }) {
-  const sim = s.arena;
+  const sim = s.sim;
   return (
     <div className="lab-versus">
       {["Wanderer", "Marshal"].map((name, i) => (
@@ -306,11 +302,9 @@ function Trial({ s }: { s: LabSession }) {
 export function Lab({
   sound,
   exit,
-  classic,
 }: {
   sound: LabSession["sound"];
   exit: () => void;
-  classic: () => void;
 }) {
   const [s] = useState(() => new LabSession());
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -342,9 +336,6 @@ export function Lab({
       dispose();
     };
   }, [s]);
-  const guided = s.tab === 5;
-  const brain = s.brain;
-  const step = s.page;
   const go = (i: number) => {
     s.select(i);
     refresh();
@@ -366,7 +357,6 @@ export function Lab({
           THE SHOGUN’S MIND
         </div>
         <small>AI LAB　 /　 LOCAL</small>
-        <button onClick={classic}>Classic showcase</button>
         <button onClick={exit}>Exit　Esc</button>
       </div>
       <div className="lab-grid">
@@ -396,59 +386,26 @@ export function Lab({
             onLostPointerCapture={() => (s.drag = false)}
             onDoubleClick={() => (s.yaw = 0)}
           />
-          {(step === 0 || (guided && step === 1)) && (
-            <Graph m={brain} run={guided ? undefined : (a) => s.input(a)} />
-          )}
-          {step === 2 && <Versus s={s} />}
-          {!guided && (
-            <div className="lab-tools">
-              {["Solid", "Wireframe", "Skeleton"].map((v, i) => (
-                <button
-                  key={i}
-                  aria-pressed={s.mode === i}
-                  onClick={() => {
-                    s.mode = i;
-                    refresh();
-                  }}
-                >
-                  {v}
-                </button>
-              ))}
-            </div>
-          )}
-          {guided && (
-            <div className="lab-strip">
-              {step === 2
-                ? s.arena.status
-                : step === 3
-                  ? "Simulated pose · no camera"
-                  : step === 4
-                    ? "Camera → MoveNet → Landmarks → Rig"
-                    : brain.feedback}
-            </div>
-          )}
+          {s.tab === 0 && <Graph m={s.mind} run={(a) => s.input(a)} />}
+          {s.tab === 2 && <Versus s={s} />}
+
+          <div className="lab-tools">
+            {["Solid", "Wireframe", "Skeleton"].map((v, i) => (
+              <button
+                key={i}
+                aria-pressed={s.mode === i}
+                onClick={() => {
+                  s.mode = i;
+                  refresh();
+                }}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="lab-panel" key={s.tab}>
-          {guided ? (
-            <>
-              <small>Guided demo　/　Simulated inputs</small>
-              <h2>{tour[step][0]}</h2>
-              <p>{tour[step][1]}</p>
-              {step < 2 && <Readout m={brain} />}
-              <div className="lab-status">
-                {Math.floor(s.tourTime)} / {tourLength} s　·　{labels[step]}
-              </div>
-              <progress value={s.tourTime} max={tourLength} />
-              <button className="lab-primary" onClick={() => go(step)}>
-                {s.tourTime >= tourLength
-                  ? "Try the benchmark"
-                  : "Try this exhibit"}
-              </button>
-              <button className="lab-link" onClick={() => go(5)}>
-                Restart demo
-              </button>
-            </>
-          ) : s.tab === 0 ? (
+          {s.tab === 0 ? (
             <>
               <small>01　/　Adaptive opponent</small>
               <h2>Pattern engine</h2>
@@ -485,12 +442,7 @@ export function Lab({
         </div>
       </div>
       <div className="lab-bottom">
-        <span>
-          ◆　
-          {guided
-            ? "Guided demonstration"
-            : "Drag to rotate　·　Double-click to center"}
-        </span>
+        <span>◆　 Drag to rotate　·　Double-click to center</span>
         <span>Practice only　/　Story memory untouched</span>
       </div>
     </div>

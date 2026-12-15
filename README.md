@@ -1,84 +1,91 @@
-# Echoes of the Shogun
+<h1 align="center">Echoes of the Shogun</h1>
+<p align="center"><strong>You physically play this game with your arms and torso </strong></p>
 
-**A third-person fighting game for Windows where your opponent learns your habits.** Raise a phone to guard, duck under a strike, then counter with your other hand. You can also play the entire story with a keyboard and mouse.
+![The Wanderer looks across a shrine at sunset on the main menu](screenshots/main-menu.jpg)
 
-![The Wanderer faces a lantern-lit shrine beneath red maple trees on the Echoes of the Shogun title screen](screenshots/shrine-forest.jpg)
+<p align="center">
+  <img src="screenshots/technology.svg" width="588" alt="Windows x64 · Three.js · Intel OpenVINO · MoveNet · Electron">
+</p>
 
-[Play on Windows](#play-on-windows) · [Controls](#controls) · [Motion setup](#motion-setup) · [Intel OpenVINO](#intel-openvino) · [Build from source](#build-from-source)
+**Echoes of the Shogun** is a single-player martial arts game for Windows. Hold a phone in each hand to strike and guard while a webcam reads your evasions. The opponent learns which hand you favor and what you tend to do next.
+
+[Play on Windows](#play-on-windows) · [Story](#story) · [AI Lab](#ai-lab) · [Motion setup](#motion-setup) · [Controls](#controls) · [Intel OpenVINO](#intel-openvino) · [Architecture](#architecture) · [Build](#build-from-source) · [Changelog](CHANGELOG.md)
 
 ## Play on Windows
 
-The Windows x64 edition is a single executable. It includes the game, Python, Intel® OpenVINO™ and the MoveNet pose model. You can play offline without an account, a webcam or a phone.
+1. Extract **Echoes-Windows-x64.zip** and run **Echoes of the Shogun.exe**. Allow about 700 MB of free space for the first launch. The executable includes Python, the pose model, OpenVINO and the phone relay.
+2. Choose **Begin Story** → **Keyboard / Mouse**. Follow the gold diamond with **WASD**. Hold **Shift** to sprint. For physical play, choose **BodyCam / Phone Controllers** and follow [Motion setup](#motion-setup).
+3. When the Gatekeeper arrives, choose **1** for shoulder view or **2** for side view. Press **V** to switch during combat. Your choice carries through retries and later chapters.
 
-1. Open **Echoes of the Shogun.exe**. If you received `Echoes-Windows-x64.zip`, extract it first. GitHub’s **Download ZIP** contains the source code. To create the executable from a clone, follow [Build from source](#build-from-source).
-2. Allow about 700 MB of free space for the first launch. The game unpacks its files under `%LOCALAPPDATA%\Echoes of the Shogun` and restores missing files on subsequent launches.
-3. Choose **Begin story**, then pick **Keyboard / Mouse** to enter the first chapter or **BodyCam / Phone Controllers** to set up motion. You can click a card, press 1 or 2, or use the arrow keys and Enter. **Quick duel** starts a fight immediately.
+**Want to try one fight?** Choose **Quick Duel**. Strike with **J** and **K**, hold **Space** when the warning appears, then release and strike as soon as you see *Guarded*.
 
-![Two control cards showing the Wanderer in a sunset stance and a moonlit strike](screenshots/story-controls.jpg)
+> GitHub’s **Download ZIP** contains source code. If you have a clone instead of the Windows package, see [Build from source](#build-from-source).
 
-## The road to the shrine
+## Story
 
 At dawn, the Shogun will burn your village. Your sister rode out with proof of its innocence. Only her horse returned.
 
-Follow the gold diamond through **The Moon Gate**, cross the **Bridge of Ash** and reach **The Silent Bell**. The Gatekeeper, the Ferryman and the Marshal each stand between you and the truth. If you lose a duel, you can retry it without replaying earlier chapters.
+<p align="center">
+  <img src="screenshots/duel.gif" width="640" alt="The Wanderer runs to the Moon Gate, guards the Gatekeeper’s attack and counters, followed by the slow-motion final exchange.">
+  <br><em>Captured in the game · The Moon Gate</em>
+</p>
 
-| Follow the shrine road | Face the Ferryman |
-| --- | --- |
-| ![The Wanderer crosses a red bridge toward a gold waypoint at the shrine](screenshots/shrine-road.jpg) | ![An over-the-shoulder duel with a first-person view in the upper right](screenshots/ferryman.jpg) |
-
-Use the arrow keys and Enter to navigate the main menu. Each rival has lines for habits they observe during combat, including repeated strikes and changes of rhythm. Winning a duel plays a slow-motion replay of the final exchange. Press Enter, Space or Escape to skip it. The replay keeps a rolling buffer of character poses in memory and never stores webcam frames.
-
-## See the guardian learn
-
-Open **AI Lab · The Shogun’s Mind** below **Begin story**. Choose **Guided demo** for a 40-second walkthrough with simulated inputs. The lab leaves your saved fights untouched.
-
-- **Pattern engine** draws transitions between your actions. Alternate J and K, then break the rhythm to see how the game's predictor responds.
-- **Human vs AI** gives you 20 seconds to fool the predictor with keys or paired phones. Early guesses count toward the score.
-- **Ghost duel** pits two automated fighters against each other. Change their styles and compare their blocks.
-- **Pose mirror** maps your webcam movements to the fighter with MoveNet and OpenVINO. Switch to Skeleton to inspect the joints.
-- **Intel benchmark** runs the bundled image through MoveNet on the CPU and a supported Intel GPU when available. It reports mean and 95th percentile inference times after warm-up. No camera is required.
-
-The original **AI Showcase** remains available through **Classic showcase** in the lab. Hold Shift while clicking **AI Lab** on the main menu to open the original screen directly.
-
-During play, **F2** toggles a transparent feed. IMU traces show peak linear acceleration between refreshes. Hz counts samples received by the game in the last second. The camera reports pose confidence. The AI trace shows next-hand prediction confidence, and correct reads count guesses made before a strike. A flat baseline means the guardian has no confident prediction.
-
-Each story opponent takes less damage than the last. A regular hit deals 14, 10 and 8 damage respectively. A counter adds 6 and an alternating chain adds up to 2. After two defeats in the same encounter, retries grant stronger hits, more recovery time and less incoming damage. The bonus resets at the next chapter.
-
-After a duel, the Sensei grades accuracy, defense and health. Reaction time averages successful defenses started during a warning. A guard held before the warning earns no timing sample. Alternate hands to build a chain. A perfect guard extends your counter window.
-
-**Continue** resumes your saved chapter. Starting a new story replaces that checkpoint. Use **Settings** to adjust volume, hand sensitivity and impact shake. Performance reduces rendering resolution. High adds dynamic fighter shadows.
-
-## Controls
-
-| Action | Keyboard and mouse | Motion controls |
+| Chapter | Rival | What to watch for |
 | --- | --- | --- |
-| Walk | WASD or hold the mouse button and steer | Slide the **WALK** pad on either phone |
-| Sprint | Hold Shift while moving | Slide the pad to its edge |
-| Recenter motion | R | Recenter on the phone |
-| Strike left or right | J or K, or left or right click | Move the corresponding phone forward, then return to neutral |
-| Guard | Hold Space | Raise a hand |
-| Evade | Tap A or D in the indicated direction | Lean left or right, or duck |
-| Skip a chapter introduction | Enter | |
-| Pause and change the duel camera | Esc | |
-| Toggle fullscreen | F11 | |
-| Show frame rate and tracking performance | F3 | |
+| I · The Moon Gate | The Gatekeeper | A token your sister left behind. Learn to guard just before contact. |
+| II · Bridge of Ash | The Ferryman | A red cord tied to a missing letter. Alternate hands to build a chain. |
+| III · The Silent Bell | The Marshal | One last climb before dawn. The Marshal quickens his attacks at half health. |
 
-**Try a counter.** When the incoming attack warning appears, hold Space. As soon as you see **Guarded**, release Space and strike. A well-timed counter deals extra damage. If the guardian starts anticipating your right hand, change the sequence that leads into your next punch.
+Rivals comment on the habits they spot. Each takes more hits to defeat, and after two losses at the same encounter the game eases the next attempts. **Continue** resumes a saved chapter. Starting a new story replaces the checkpoint.
 
-After the Gatekeeper enters, choose **Shoulder view** (1) or **Side view** (2). The fight waits for your choice. Shoulder view is recommended for physical play. Press **V** during a duel to switch views, or use the pause menu to change the view and toggle the first-person inset. Your choice carries through retries and later chapters. Quick Duel skips this prompt.
+| Choose your view | Read your opponent |
+| --- | --- |
+| ![Shoulder and side previews after the first rival enters](screenshots/choose-view.jpg) | ![Shoulder view with first-person inset and live telemetry](screenshots/gatekeeper.jpg) |
+| **Cross the bridge** | **Relive the final exchange** |
+| ![The Ferryman faces the Wanderer on the bridge](screenshots/ferryman.jpg) | ![The replay camera moves around the two fighters](screenshots/final-exchange.jpg) |
+
+Every win gets a slow-motion replay with a moving camera and a procedural score. The **Sensei Review** grades accuracy, defense and health, then shows your best chain, reaction time, evasions, perfect guards and counters.
+
+## AI Lab
+
+**Try this first.** Open **AI Lab · The Shogun’s Mind** → **Pattern Engine**. Press **J K J K J K** at a steady pace. When one hand lights up crimson, strike with the other. Watch the prediction, confidence trace and correct-read count change independently.
+
+![Pattern Engine showing the predicted hand, recent inputs, and confidence history](screenshots/ai-lab.jpg)
+
+| Exhibit | Experiment |
+| --- | --- |
+| **Pattern Engine** | Add guards and evasions. Follow the links between actions to find the sequence behind a prediction. |
+| **Human vs AI** | Try to fool the guardian in 20 seconds using keys or paired phones. It locks a guess before every strike. The results count early baseline guesses separately. |
+| **Ghost Duel** | Match an Aggressive fighter against an Adaptive one. Change a style, restart and compare their blocks. |
+| **Pose Mirror** | Raise a wrist in front of the webcam. Compare the detected landmarks with the fighter’s animated skeleton. |
+| **Intel Benchmark** | Measure inference on this PC using a bundled image. No camera access is required. |
+
+Drag to rotate the fighter, double-click to center it, or switch between **Solid**, **Wireframe** and **Skeleton**. Lab experiments leave saved fight history untouched.
+
+<details>
+<summary><strong>How does the guardian predict a strike?</strong></summary>
+
+The [combat predictor](src/ai-memory.ts) learns from counts of action sequences. A player who usually follows a guard with a right strike gives the guardian a reason to cover that side. It checks the last three actions first, then two, then one. If there is too little evidence, it checks the player's overall hand preference.
+
+- Current fight observations carry more weight than past ones. Stored counts decay by 22% at each new battle.
+- A sequence needs enough observations and a confidence score of at least 66% to trigger a prediction. When no read qualifies, the live feed shows **Observing**.
+- **Human vs AI** always needs a guess. Without a confident read, it guesses the more frequent hand and breaks ties randomly. The challenge [records the guess before the next input](src/lab-model.ts).
+- The combat predictor works with the webcam off. The pretrained neural network handles [body tracking](#intel-openvino).
+
+![Ghost Duel comparing two autonomous fighters and their defensive decisions](screenshots/ghost-duel.jpg)
+
+</details>
 
 ## Motion setup
 
-Choose **Begin story → BodyCam / Phone Controllers** or open **Character · Motion setup** for practice. You can use one phone, use two for independent hands, or add a webcam for evasions. The phones and camera work together during the same fight.
+Open **Character · Motion setup** to practice, or select **BodyCam / Phone Controllers** from **Begin Story**. One phone can drive a single hand. Two phones control the hands independently. A webcam adds evasion while the phones remain active. Keyboard attacks also work with camera evasion.
 
-### Pair one or two phones
+![The keyboard and motion choices at story launch](screenshots/story-controls.jpg)
 
-1. Connect the PC and phones to the same private Wi-Fi network. If Windows prompts you, allow the game on private networks.
-2. Choose **Left**, **Right** or **Both**. Scan the QR code for the hand holding each phone.
-3. Tap **Enable motion** and grant motion access. Hold the phone upright at chest height with the screen facing you. Stay still until calibration finishes.
-4. Check the character’s hands in the preview. Use small movements and keep a firm grip. Tap **Recenter** on the phone if the resting pose drifts.
-
-The walking pad only controls movement along the road. The game uses the phone’s orientation and acceleration to estimate hand movement and animate the shoulders and elbows.
+1. **Pair.** Connect the PC and phones to the same private Wi-Fi. Choose **Left**, **Right** or **Both**. Scan each hand’s QR code with the corresponding phone.
+2. **Center.** Tap **Enable motion**, grant sensor access and hold the phone upright at chest height with the screen facing you. Keep a firm grip and use small movements. Tap **Recenter** if the resting pose drifts.
+3. **Add a camera if desired.** Select **Add camera evasion**. Center your face and shoulders, choose the correct camera, then press **Calibrate** and hold still through the countdown.
+4. **Test.** Reach forward and return to neutral, raise a hand to guard, then lean or dip and return to center. Use the optional training sequence or choose **Skip training**.
 
 <details>
 <summary>Phone reports an untrusted connection or blocks motion sensors</summary>
@@ -89,39 +96,99 @@ If your network isolates devices or your phone restricts certificate installatio
 
 </details>
 
-### Add camera evasion
+## Controls
 
-Select **Add camera evasion**. Use the live preview to center your face and both shoulders. If you see the wrong camera, change **Camera input**. When OpenVINO detects all three points, press **Calibrate** and hold still during the countdown. Lean or dip, then return to center before choosing **Begin story**.
+| Action | Keyboard and mouse | Motion controls |
+| --- | --- | --- |
+| Walk | WASD or hold the mouse button and steer | Slide the **WALK** pad on either phone |
+| Sprint | Hold Shift while moving | Slide the pad to its edge |
+| Strike left or right | J or K, or left or right click | Move the corresponding phone forward, then return to neutral |
+| Guard | Hold Space | Raise a hand |
+| Evade | Tap A or D in the indicated direction | Lean left or right, or duck |
+| Recenter | R during play | Tap **Recenter** on the phone |
 
-Camera tracking handles evasion. Your phones remain available for striking and guarding. If you prefer, combine the camera with keyboard attacks.
+A perfect guard extends the counter window. Alternate hands to build a chain. Supported phones vibrate when a strike lands.
+
+| Shortcut | Action |
+| --- | --- |
+| Enter | Skip a chapter opening |
+| Enter, Space or Esc | Skip the victory replay |
+| Esc during play | Pause or resume, change camera or toggle the first-person inset |
+| Esc on the main menu | Open the exit confirmation or cancel it |
+| V | Switch duel camera |
+| F2 | Toggle the live feed below the first-person inset |
+| F3 | Inspect rendering and tracking performance |
+| F11 | Toggle fullscreen |
+
+The **F2** feed shows recent inputs, sensor sample rates, camera confidence and the guardian’s predictions. A correct read counts only if the prediction came before the strike.
+
+In **Settings**, adjust sound, hand sensitivity and impact shake. **Performance** lowers rendering resolution. **High** adds dynamic fighter shadows.
 
 ## Intel OpenVINO
 
-The Windows build runs **MoveNet SinglePose Lightning** locally through OpenVINO. Classic and OpenVINO share one webcam stream. The game sends a reduced 192 × 120 frame to the [pose worker](vision/openvino_worker.py) over a loopback connection and draws the returned landmarks over the live preview. The [motion mapper](src/openvino-client.ts) measures head movement relative to your calibrated shoulder span, so the same gesture can work at different distances from the camera.
+The Windows build runs the pretrained **MoveNet SinglePose Lightning** locally through OpenVINO. Classic and OpenVINO share one webcam stream. The game sends a reduced 192 × 120 frame to the [pose worker](vision/openvino_worker.py) over a loopback connection and draws the returned landmarks over the live preview. The [motion mapper](src/openvino-client.ts) measures head movement relative to your calibrated shoulder span, so the same gesture can work at different distances from the camera.
 
 The game starts with CPU inference. You can select a supported Intel GPU in the camera panel. If the worker is unavailable or stops sending poses, the game switches to **Classic camera**. Camera frames stay on the PC.
 
 ### Pose inference benchmarks
 
-Each run used OpenVINO 2026.5.1, the FP16-compressed MoveNet model, 20 warm-up passes and 100 timed inferences.
+**In the game**, open **AI Lab → Intel Benchmark**. The lab uses a bundled image, six warm-up passes and 40 timed inferences per available target. It reports the mean and the 95th percentile (P95).
+
+**For the measurements below**, the command-line benchmark used OpenVINO 2026.5.1 and the FP16-compressed MoveNet model. It reused a prepared input tensor for 20 warm-up passes and 100 timed inferences on each device.
 
 | Hardware | Mean inference time | 95th percentile |
 | --- | ---: | ---: |
-| Intel Core i7-14700K · Windows package test | 1.63 ms | 2.50 ms |
+| Intel Core i7-14700K · Windows package test | 1.93 ms | 3.01 ms |
 | Intel Core i5-13450HX · CPU | 2.24 ms | 2.98 ms |
 | Intel Raptor Lake-S mobile integrated graphics · GPU | 9.52 ms | 9.73 ms |
 
-These measurements cover model inference alone. Camera capture, input processing and rendering contribute additional latency. Press **F3** during play to see the live metrics. The [laptop benchmark output](screenshots/.bench-tmp.json) includes both device runs.
+The [benchmark timer](vision/openvino_worker.py) covers the inference call alone. The CPU was faster on the tested laptop. Camera capture, input processing and rendering contribute additional latency. Press **F3** during play to see the live metrics. The [laptop benchmark output](screenshots/.bench-tmp.json) includes both device runs.
 
-## How the guardian learns
+## Architecture
 
-The guardian remembers short sequences of strikes, guards and evasions. For example, if you frequently follow a left strike with a right, the guardian can start covering that side. A successful read can deflect your next strike. The post-fight review shows the habits it picked up.
+The Windows launcher starts the game, the phone relay and the local pose worker. The relay serves the controller page on the private network. The pose worker listens on the PC’s loopback interface.
 
-The [combat system](src/duel.ts) runs at 60 simulation steps per second. [Opponent memory](src/ai-memory.ts) persists locally between fights and gives older observations less weight over time. This learning runs independently of the camera, so keyboard players face the same adaptive opponent.
+```mermaid
+flowchart TD
+    Phones["One or two phones"] -->|Orientation and acceleration| Relay["Local HTTPS and WebSocket relay"]
+    Relay --> Hands["Hand targets and gesture detection"]
+    Camera["Webcam"] -->|192 × 120 frames| Worker["OpenVINO and MoveNet"]
+    Worker -->|Landmarks| Evasion["Calibrated lean and duck"]
+    Hands --> Duel["Duel simulation at 60 Hz"]
+    Evasion --> Duel
+    Keys["Keyboard and mouse"] --> Duel
+    Duel -->|Action history| AI["Opponent memory and prediction"]
+    AI -->|Predicted hand| Duel
+    Hands -->|Arm targets| Rig["Three.js fighter rigs"]
+    Duel --> Rig
+    Rig --> Replay["Pose buffer and replay camera"]
+    Duel --> HUD["Live feed and Sensei Review"]
+```
+
+<details>
+<summary><strong>From phone motion to a moving arm</strong></summary>
+
+The [controller](controller.html) sends orientation and acceleration to the [relay](phones.mjs). The [input processor](src/controls.ts) filters small acceleration changes, limits displacement and damps velocity. This produces a bounded estimate of hand movement. It cannot recover an exact absolute hand position from phone sensors alone.
+
+The [two-link inverse kinematics solver](src/hands.ts) aims the upper arm and forearm at a wrist target. It bends the elbow down and outward, limits the target to the arm’s reach and applies wrist roll. The [fighter rig](src/fighter.ts) blends the tracked pose with guard and contact animations. The phone’s walking pad only moves the character along the road.
+
+</details>
+
+<details>
+<summary><strong>Combat timing, scoring and replay</strong></summary>
+
+The [game loop](src/main.tsx) advances the [duel](src/duel.ts) in fixed 1/60-second steps. A successful guard started within 160 ms of impact counts as perfect and extends the counter window from 0.72 to 1.05 seconds. Story hits deal 14, 10 and 8 base damage across the chapters. Counters add six and alternating chains add up to two.
+
+The Sensei rank weights accuracy at 45%, defense at 35% and health at 20%. Reaction time averages successful defenses started during a warning. Holding guard before the warning earns no timing sample.
+
+The [replay system](src/replay.ts) keeps a rolling buffer of 200 samples. Each joint contributes three position values and a four-component rotation. Playback slows to quarter speed around contact, moves a separate camera through the scene and cues the [score](src/score.ts). It reuses the recorded poses without running combat twice or saving webcam frames or phone packets.
+
+</details>
 
 ## Build from source
 
-The following steps are for contributors building the Windows edition. Players only need the packaged EXE.
+<details>
+<summary><strong>Package the Windows x64 game</strong></summary>
 
 Use Windows x64, Node.js 22.14, Python 3.11 x64 and the .NET Framework 4 C# compiler. Run these commands in PowerShell from the repository root.
 
@@ -137,8 +204,10 @@ The first build needs internet access for dependencies and model weights. The [p
 
 The outputs are `dist/Echoes of the Shogun.exe` and `dist/Echoes-Windows-x64.zip`. Copy release artifacts out of `dist` before running another build, which clears that directory.
 
+</details>
+
 <details>
-<summary>Development commands and local services</summary>
+<summary><strong>Development commands and local services</strong></summary>
 
 | Command | Purpose |
 | --- | --- |
@@ -149,7 +218,7 @@ The outputs are `dist/Echoes of the Shogun.exe` and `dist/Echoes-Windows-x64.zip
 | `npm.cmd run vision` | Start the development pose worker |
 | `npm.cmd run vision:bench` | Benchmark available OpenVINO devices |
 | `npm.cmd test` | Run the combat, AI, motion and tracking tests |
-| `npm.cmd run lint` | Check formatting |
+| `npm.cmd run lint -- --end-of-line auto` | Check formatting on Windows |
 
 For combined motion testing from source, run `npm.cmd run build`, start the phone relay and pose worker in separate terminals, then open `http://127.0.0.1:4193/`. Set `PYTHONPATH` as shown above in the worker terminal if you installed the packages under `.runtime/py`.
 
@@ -163,14 +232,18 @@ The Windows launcher checks each default port and tries alternatives in steps of
 
 </details>
 
-## Project map
+<details>
+<summary><strong>Source map</strong></summary>
 
 | Area | Source |
 | --- | --- |
+| AI Lab | [Interactive exhibits](src/lab.tsx) · [Prediction challenge and ghost duel](src/lab-model.ts) · [Pose and benchmark](src/lab-vision.tsx) |
 | Story, movement and environments | [Chapters and navigation](src/road.ts) · [Three.js world](src/world.ts) |
 | Characters and combat | [Fighter animation](src/fighter.ts) · [Arm poses](src/hands.ts) · [Duel rules](src/duel.ts) |
 | Phone input | [Controller](controller.html) · [Relay](phones.mjs) · [Sensor processing](src/controls.ts) |
 | Camera input | [Camera setup](src/camera.tsx) · [OpenVINO worker](vision/openvino_worker.py) · [Model conversion](vision/setup_model.py) |
 | Desktop and distribution | [Electron window](desktop.cjs) · [Launcher](scripts/Launcher.cs) · [Engine bundle](scripts/bundle-engine.py) |
+
+</details>
 
 Built with Three.js, React, TypeScript, Electron, OpenCV and Intel® OpenVINO™. The pose model is [MoveNet SinglePose Lightning](https://huggingface.co/Xenova/movenet-singlepose-lightning).

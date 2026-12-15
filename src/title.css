@@ -52,7 +52,7 @@
   stroke-width: 2;
 }
 .title-screen nav {
-  width: min(31vw, 53vh);
+  width: max(310px, min(31vw, 53vh));
   margin: auto;
   display: grid;
   gap: 0.32vh;

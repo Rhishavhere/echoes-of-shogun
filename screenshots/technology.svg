@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="588" height="28" viewBox="0 0 588 28" role="img" aria-label="Windows x64, Three.js, Intel OpenVINO, MoveNet, Electron">
+  <g fill="#10232b" stroke="#916f45">
+    <rect x=".5" y=".5" width="125" height="27" rx="4"/>
+    <rect x="133.5" y=".5" width="89" height="27" rx="4"/>
+    <rect x="230.5" y=".5" width="147" height="27" rx="4"/>
+    <rect x="385.5" y=".5" width="97" height="27" rx="4"/>
+    <rect x="490.5" y=".5" width="97" height="27" rx="4"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="12" font-weight="bold" text-anchor="middle" letter-spacing="1" fill="#ffdfa8">
+    <text x="63" y="18.5">WINDOWS x64</text>
+    <text x="178" y="18.5">THREE.JS</text>
+    <text x="304" y="18.5" fill="#93e6d7">INTEL OPENVINO</text>
+    <text x="434" y="18.5" fill="#93e6d7">MOVENET</text>
+    <text x="539" y="18.5">ELECTRON</text>
+  </g>
+</svg>

@@ -12,7 +12,7 @@ import {
 } from "./replay.ts";
 import { score } from "./score";
 let music: ReturnType<typeof score> | undefined;
-import { Options, Showcase, Lesson } from "./panels";
+import { Options, Lesson } from "./panels";
 import { Echo, Review } from "./echo";
 import { save, settings } from "./settings";
 import { road } from "./road";
@@ -649,9 +649,7 @@ function App() {
   const [storySetup, setStorySetup] = useState<"choice" | "motion" | null>(
     null,
   );
-  const [panel, open] = useState<"Settings" | "AI showcase" | "Lab" | null>(
-    null,
-  );
+  const [panel, open] = useState<"Settings" | "Lab" | null>(null);
   useEffect(() => {
     inLab = panel === "Lab";
     return () => {
@@ -974,9 +972,9 @@ function App() {
             }}
             duel={start}
             motion={() => setCharacter(true)}
-            show={(event) => {
+            show={() => {
               enable();
-              open(event.shiftKey ? "AI showcase" : "Lab");
+              open("Lab");
             }}
             help={() => setHelp(true)}
             options={() => open("Settings")}
@@ -1063,29 +1061,15 @@ function App() {
         />
       )}
       {panel === "Lab" && (
-        <LabBoundary fallback={() => open("AI showcase")}>
-          <Lab
-            sound={tone}
-            exit={() => open(null)}
-            classic={() => open("AI showcase")}
-          />
+        <LabBoundary fallback={() => open(null)}>
+          <Lab sound={tone} exit={() => open(null)} />
         </LabBoundary>
       )}
-      {panel && panel !== "Lab" && (
+      {panel === "Settings" && (
         <section>
           <article>
             <h2>{panel}</h2>
-            {panel === "Settings" ? (
-              <Options change={update} />
-            ) : (
-              <Showcase
-                camera={() => {
-                  open(null);
-                  setCharacter(true);
-                  setCamera(true);
-                }}
-              />
-            )}
+            <Options change={update} />
             <button className="brush" onClick={() => open(null)}>
               Back
             </button>
